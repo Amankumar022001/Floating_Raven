@@ -4,6 +4,23 @@ I missed the old Frappe Chat launcher. If I'm halfway through an ERP form, I wan
 
 Floating Raven adds that workflow to Frappe Desk. It's a small drawer for the Raven account you already use.
 
+## See it in action
+
+<img src="docs/media/floating-raven-demo.gif" alt="An incoming Raven notification opens a conversation in Frappe Desk, where the user sends a reply." width="540">
+
+The demo uses fictional chat and ERP records.
+
+<details>
+<summary>See screenshots of the drawer, notifications, and composer</summary>
+
+<p>
+  <img src="docs/media/01-floating-raven.png" alt="The Raven conversation drawer next to an ERPNext requisition form." width="240">
+  <img src="docs/media/02-instant-notifications.png" alt="A clickable message alert and unread badge while the drawer is closed." width="240">
+  <img src="docs/media/03-composer-tools.png" alt="The composer toolbar inside a Raven direct message." width="240">
+</p>
+
+</details>
+
 ## What you can do
 
 - Open a direct message from any Desk page. Drag the Raven tab to either edge of the screen and it remembers where you left it in that browser.
