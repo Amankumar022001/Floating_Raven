@@ -1,0 +1,255 @@
+.raven-desk-chat {
+	--rdc-tab-width: 40px;
+	--rdc-tab-center: clamp(
+		min(112px, 40dvh),
+		var(--rdc-tab-height, 50dvh),
+		max(60dvh, calc(100dvh - 55px))
+	);
+	--rdc-panel-height: min(520px, calc(100dvh - 32px));
+	--rdc-panel-offset: 16px;
+	position: fixed;
+	z-index: 1040;
+	color: var(--ink-gray-8);
+	font-size: 14px;
+}
+.raven-desk-chat[data-side="left"] {
+	--rdc-panel-offset: -16px;
+}
+.raven-desk-chat .rdc-launcher {
+	position: fixed;
+	right: 0;
+	top: var(--rdc-tab-center);
+	transform: translateY(-50%);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: var(--rdc-tab-width);
+	height: 94px;
+	padding: 8px 0;
+	border: 1px solid #455777;
+	border-radius: 12px 0 0 12px;
+	background: #17243a;
+	color: #e1c38e;
+	box-shadow: 0 6px 20px #15213c40;
+	touch-action: none;
+	user-select: none;
+	cursor: grab;
+}
+.raven-desk-chat[data-side="left"] .rdc-launcher {
+	left: var(--rdc-left-offset, 0px);
+	right: auto;
+	border-radius: 0 12px 12px 0;
+}
+.raven-desk-chat .rdc-launcher:hover,
+.raven-desk-chat .rdc-launcher[aria-expanded="true"] {
+	background: #253653;
+}
+.raven-desk-chat .rdc-launcher[aria-expanded="false"]:not(:hover):not(:focus-visible) {
+	background: rgb(23 36 58 / 78%);
+	color: #ffdfa6;
+	box-shadow: 0 4px 14px #15213c2b;
+}
+.raven-desk-chat.rdc-dragging .rdc-launcher {
+	cursor: grabbing;
+}
+.rdc-tab-icon {
+	width: 21px;
+	height: 21px;
+	pointer-events: none;
+}
+.rdc-label {
+	writing-mode: vertical-rl;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	pointer-events: none;
+}
+.rdc-badge {
+	position: absolute;
+	top: -5px;
+	left: -5px;
+	pointer-events: none;
+}
+[data-side="left"] .rdc-badge {
+	right: -5px;
+	left: auto;
+}
+
+.rdc-panel {
+	position: fixed;
+	right: calc(var(--rdc-tab-width) + 8px);
+	top: clamp(
+		16px,
+		calc(var(--rdc-tab-center) - var(--rdc-panel-height) / 2),
+		calc(100dvh - var(--rdc-panel-height) - 16px)
+	);
+	transform-origin: right center;
+	display: flex;
+	flex-direction: column;
+	width: min(370px, calc(100vw - var(--rdc-tab-width) - 16px));
+	height: var(--rdc-panel-height);
+	overflow: hidden;
+	background: var(--surface-base);
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 14px;
+	box-shadow: 0 14px 48px #15213c2b;
+}
+[data-side="left"] > .rdc-panel {
+	left: calc(var(--rdc-left-offset, 0px) + var(--rdc-tab-width) + 8px);
+	right: auto;
+	width: min(370px, calc(100vw - var(--rdc-left-offset, 0px) - var(--rdc-tab-width) - 16px));
+	transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.rdc-launcher {
+		transition: background-color 170ms ease, color 170ms ease, box-shadow 170ms ease;
+	}
+	.rdc-panel-enter-active {
+		transition: transform 220ms cubic-bezier(0.2, 0.75, 0.25, 1), opacity 220ms ease;
+	}
+	.rdc-panel-leave-active {
+		transition: transform 170ms ease-in, opacity 170ms ease-in;
+	}
+	.rdc-panel-enter-from,
+	.rdc-panel-leave-to {
+		transform: translateX(var(--rdc-panel-offset)) scale(0.985);
+		opacity: 0;
+	}
+}
+.rdc-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 10px 8px;
+	border-bottom: 1px solid var(--outline-gray-2);
+}
+.rdc-header h2 {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 16px;
+	font-weight: 650;
+}
+.rdc-search {
+	margin: 10px 12px 0;
+}
+.rdc-list,
+.rdc-messages {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 10px;
+}
+.rdc-row {
+	text-align: start;
+	cursor: pointer;
+}
+.rdc-row:hover {
+	background: var(--surface-gray-2);
+}
+.rdc-row strong,
+.rdc-row small {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.rdc-row small,
+.rdc-hint,
+.rdc-status {
+	color: var(--ink-gray-5);
+}
+.rdc-status {
+	padding: 6px 12px;
+	font-size: 12px;
+}
+.rdc-messages {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.rdc-message {
+	align-self: flex-start;
+	max-width: 86%;
+	padding: 8px 11px;
+	border-radius: 10px;
+	background: var(--surface-gray-2);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.rdc-message button,
+.rdc-message a {
+	max-width: 100%;
+}
+.rdc-message p + p {
+	margin-top: 6px;
+}
+.rdc-mine {
+	align-self: flex-end;
+	background: var(--surface-blue-1, #e7edff);
+}
+.rdc-mention {
+	font-weight: 650;
+}
+.rdc-poll-card {
+	display: grid;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.rdc-composer {
+	display: grid;
+	gap: 8px;
+	padding: 10px;
+	border-top: 1px solid var(--outline-gray-2);
+}
+.rdc-composer textarea {
+	width: 100%;
+	max-height: 110px;
+	resize: vertical;
+}
+.rdc-composer-actions {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 6px;
+}
+.rdc-tools,
+.rdc-staged {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.rdc-staged button {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.rdc-tools-panel {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	max-height: 180px;
+	overflow: auto;
+	padding: 7px;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 8px;
+}
+.rdc-full-row {
+	flex: 1 0 100%;
+}
+.rdc-toast {
+	position: fixed;
+	right: 16px;
+	bottom: 20px;
+	z-index: 1;
+	width: min(340px, calc(100vw - 32px));
+	box-shadow: 0 6px 28px #15213c22;
+}
+[data-side="left"] > .rdc-toast {
+	left: calc(var(--rdc-left-offset, 0px) + 8px);
+	right: auto;
+}

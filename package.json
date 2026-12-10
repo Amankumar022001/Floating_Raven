@@ -1,0 +1,7 @@
+{
+  "name": "raven_chat",
+  "private": true,
+  "scripts": {
+    "build": "node frontend/build.mjs"
+  }
+}

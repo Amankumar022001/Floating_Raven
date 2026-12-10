@@ -1,0 +1,163 @@
+<script setup>
+import { computed, ref } from "vue";
+import { Button, Checkbox, ErrorMessage, Radio, RadioGroup } from "frappe-ui";
+import { api, excerpt, messageBody } from "./raven.mjs";
+
+const props = defineProps({
+	message: { type: Object, required: true },
+	user: { type: String, required: true },
+});
+const expanded = ref(false);
+const loading = ref(false);
+const error = ref("");
+const poll = ref(null);
+const votes = ref([]);
+const selected = ref([]);
+const selection = ref();
+const own = computed(() => props.message.owner === props.user && !props.message.is_bot_message);
+const question = computed(() => props.message.content?.split("\n")[0] || "View poll");
+const label = (option) => option.option + " (" + (option.votes || 0) + ")";
+const attachment = computed(() => {
+	if (!props.message.file) return;
+	try {
+		const url = new URL(props.message.file, window.location.href);
+		if (url.origin === window.location.origin && /^\/(?:private\/)?files\//.test(url.pathname))
+			return url.href;
+	} catch {
+		/* Ignore malformed file links. */
+	}
+});
+const record = computed(() => {
+	const { link_doctype, link_document } = props.message;
+	if (link_doctype && link_document)
+		return frappe.utils.get_form_link(link_doctype, link_document);
+});
+
+const vMessageBody = {
+	mounted(element, { value }) {
+		element.replaceChildren(messageBody(value));
+	},
+	updated(element, { value, oldValue }) {
+		if (value !== oldValue) element.replaceChildren(messageBody(value));
+	},
+};
+
+async function loadPoll() {
+	loading.value = true;
+	error.value = "";
+	try {
+		const result = await api("raven_poll.get_poll", { message_id: props.message.name });
+		poll.value = result.poll;
+		votes.value = result.current_user_votes.map((vote) => vote.option);
+		selected.value = [...votes.value];
+		selection.value = votes.value[0];
+	} catch {
+		error.value = "Could not load poll. Close and reopen to retry.";
+	} finally {
+		loading.value = false;
+	}
+}
+
+function togglePoll() {
+	expanded.value = !expanded.value;
+	if (expanded.value) loadPoll();
+}
+
+function choose(option, checked) {
+	selected.value = checked
+		? [...selected.value, option]
+		: selected.value.filter((value) => value !== option);
+}
+
+async function vote() {
+	const options = poll.value.is_multi_choice
+		? selected.value
+		: [selection.value].filter(Boolean);
+	if (
+		!votes.value.length &&
+		(!options.length || (poll.value.max_choices && options.length > poll.value.max_choices))
+	) {
+		error.value = "Select an allowed number of options.";
+		return;
+	}
+	loading.value = true;
+	try {
+		if (votes.value.length)
+			await api("raven_poll.retract_vote", { poll_id: poll.value.name }, true);
+		else
+			await api(
+				"raven_poll.add_vote",
+				{ message_id: props.message.name, option_id: options },
+				true
+			);
+		await loadPoll();
+	} catch {
+		error.value = "Could not update your vote. Try again.";
+	} finally {
+		loading.value = false;
+	}
+}
+</script>
+
+<template>
+	<div class="rdc-message" :class="{ 'rdc-mine': own }" :data-message-id="message.name">
+		<template v-if="message.poll_id">
+			<Button
+				variant="ghost"
+				icon-left="lucide-chart-column"
+				:aria-expanded="expanded"
+				@click="togglePoll"
+				>{{ question }}</Button
+			>
+			<div v-if="expanded" class="rdc-poll-card">
+				<template v-if="poll">
+					<template v-if="poll.is_multi_choice">
+						<Checkbox
+							v-for="option in poll.options"
+							:key="option.name"
+							:model-value="selected.includes(option.name)"
+							:label="label(option)"
+							:disabled="loading || Boolean(votes.length || poll.is_disabled)"
+							@update:model-value="choose(option.name, $event)"
+						/>
+					</template>
+					<RadioGroup
+						v-else
+						v-model="selection"
+						aria-label="Poll options"
+						:disabled="loading || Boolean(votes.length || poll.is_disabled)"
+					>
+						<Radio
+							v-for="option in poll.options"
+							:key="option.name"
+							:value="option.name"
+							:label="label(option)"
+						/>
+					</RadioGroup>
+					<span v-if="poll.is_disabled">Poll closed</span>
+					<Button v-else :loading="loading" @click="vote">{{
+						votes.length ? "Retract vote" : "Vote"
+					}}</Button>
+				</template>
+				<span v-else-if="loading" role="status">Loading poll...</span>
+				<ErrorMessage v-if="error" :message="error" role="status" />
+			</div>
+		</template>
+		<template v-else>
+			<div v-if="message.text" v-message-body="message.text"></div>
+			<Button
+				v-if="attachment"
+				:href="attachment"
+				variant="ghost"
+				icon-left="lucide-paperclip"
+				>{{ excerpt(message) || "Open attachment" }}</Button
+			>
+			<Button v-if="record" :href="record" variant="ghost" icon-left="lucide-file-text"
+				>{{ message.link_doctype }}: {{ message.link_document }}</Button
+			>
+			<span v-if="!message.text && !attachment && !record">{{
+				excerpt(message) || "Message"
+			}}</span>
+		</template>
+	</div>
+</template>

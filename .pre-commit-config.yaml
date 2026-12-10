@@ -34,7 +34,7 @@ repos:
     rev: v2.7.1
     hooks:
       - id: prettier
-        types: [javascript]
+        types_or: [javascript, vue]
 
   - repo: https://github.com/pre-commit/mirrors-eslint
     rev: v8.44.0

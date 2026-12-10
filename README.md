@@ -29,7 +29,7 @@ The demo uses fictional chat and ERP records.
 
 ## Install
 
-Use a Frappe v16 bench running Python 3.14 or later. If Raven is already on your bench, skip the first download command. Replace `your-site` with the name of your site.
+Use a Frappe v16 bench with Desk island support and Python 3.14 or later. If Raven is already on your bench, skip the first download command. Replace `your-site` with the name of your site.
 
 ```bash
 cd /path/to/frappe-bench
@@ -43,7 +43,7 @@ Raven must be available on the bench. Frappe installs it first on the target sit
 
 ## Development
 
-The [Desk hooks](raven_chat/hooks.py) load the [widget JavaScript](raven_chat/public/js/desk_chat.js) and [stylesheet](raven_chat/public/css/desk_chat.css). The widget uses Raven for conversations, permissions, and message delivery.
+The [Desk launcher](raven_chat/public/js/desk_chat.js) mounts the [Vue drawer](frontend/Drawer.vue) as a Frappe island. The drawer uses Frappe UI for its controls and Raven for conversations, permissions, and message delivery. Run `bench build --app raven_chat` after editing the frontend.
 
 To smoke-test a change, sign in with two enabled Raven accounts in separate browser profiles. Open an ERP form in the second profile, leave the drawer closed, then send it a message from the first profile. Open the notification and reply. Check that any edits on the ERP form are still there.
 
