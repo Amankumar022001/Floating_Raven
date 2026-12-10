@@ -1,4 +1,6 @@
 (() => {
+    const shortcut = 'Alt+R';
+
     const rpc = async (method, args = {}, write = false) => {
         const url = '/api/method/' + method;
         const response = await fetch(write ? url : url + '?' + new URLSearchParams(args), write ? {
@@ -272,7 +274,7 @@
                     </div>
                 </form>
             </section>
-            <button class="rdc-launcher" type="button" aria-label="Raven" title="Open Raven or drag to move" aria-expanded="false" aria-controls="raven-desk-chat-panel">
+            <button class="rdc-launcher" type="button" aria-label="Raven" title="Open Raven (${shortcut}) or drag to move" aria-keyshortcuts="${shortcut}" aria-expanded="false" aria-controls="raven-desk-chat-panel">
                 <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23.5 13.2a9.5 9.5 0 0 1-9.8 9.3 10 10 0 0 1-3.4-.6l-5.5 1.7 1.5-4.9a9 9 0 0 1-1.7-5.5 9.5 9.5 0 0 1 9.5-9.3 9.5 9.5 0 0 1 9.4 9.3Z"/><path d="M10 13.3h8"/></svg><span class="rdc-label" aria-hidden="true">Raven</span><span class="rdc-badge" hidden></span>
             </button>`;
         document.body.append(root);
@@ -837,7 +839,18 @@
             toastTimer = setTimeout(() => { toast.hidden = true; }, 9000);
         }
 
-        bindChatTab(root, launcher, user, () => isPanelOpen() ? closePanel() : showPanel());
+        const togglePanel = () => isPanelOpen() ? closePanel() : showPanel();
+        bindChatTab(root, launcher, user, togglePanel);
+        frappe.ui.keys.add_shortcut({
+            shortcut: shortcut.toLowerCase(),
+            description: 'Open or close Floating Raven',
+            ignore_inputs: true,
+            action(event) {
+                const keyEvent = event.originalEvent || event;
+                if (event.isDefaultPrevented() || keyEvent.repeat || keyEvent.isComposing) return false;
+                togglePanel();
+            },
+        });
         control('back').onclick = () => { latestLoad++; viewChannel(); showError(''); search.focus(); };
         control('new').onclick = () => {
             viewChannel(undefined, true);

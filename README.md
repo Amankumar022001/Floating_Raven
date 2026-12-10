@@ -23,7 +23,7 @@ The demo uses fictional chat and ERP records.
 
 ## What you can do
 
-- Open a direct message from any Desk page. Drag the Raven tab to either edge of the screen and it remembers where you left it in that browser.
+- Open a direct message from any Desk page. Drag the Raven tab to either edge of the screen and it remembers where you left it in that browser. Press **Alt+R** to open or close the drawer.
 - See new direct messages in Desk. The unread badge updates while the drawer is closed, and clicking a notification opens the conversation.
 - Send files, format text, mention people, add emoji, create polls, and link ERP records from the composer.
 
