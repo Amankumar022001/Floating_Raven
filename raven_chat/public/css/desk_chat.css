@@ -10,7 +10,7 @@
     .rdc-panel header{flex-wrap:wrap}
 }
 .raven-desk-chat [hidden]{display:none!important}
-.raven-desk-chat :is(input,button):focus-visible{outline:2px solid #5378d8;outline-offset:2px}
+.raven-desk-chat :is(input,textarea,button,summary,a):focus-visible{outline:2px solid #5378d8;outline-offset:2px}
 .raven-desk-chat .rdc-launcher{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;width:var(--rdc-tab-width);height:94px;padding:8px 0;touch-action:none;user-select:none;cursor:grab;border:1px solid #455777;border-radius:12px 0 0 12px;background:#17243a;color:#e1c38e;box-shadow:0 6px 20px #15213c40}
 .rdc-launcher:hover,.rdc-launcher[aria-expanded=true]{background:#253653;border-color:#657a9d}
 .raven-desk-chat .rdc-launcher[aria-expanded=false]:not(:hover):not(:focus-visible){background:rgb(23 36 58 / 78%);border-color:rgb(69 87 119 / 60%);color:#ffdfa6;box-shadow:0 4px 14px #15213c2b}
@@ -36,9 +36,26 @@
 .rdc-messages{display:flex;flex-direction:column;gap:8px}
 .rdc-message{align-self:flex-start;max-width:86%;background:var(--control-bg,#f4f6f9);border-radius:10px;padding:8px 11px;white-space:pre-wrap;overflow-wrap:anywhere}
 .rdc-mine{align-self:flex-end;background:#e7edff;color:#182d61}
-.rdc-composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--border-color)}
-.rdc-composer input{flex:1}
-.rdc-composer button{background:#234cc5;color:white;font-weight:650}
+.rdc-composer{display:grid;gap:8px;padding:10px;border-top:1px solid var(--border-color)}
+.rdc-composer textarea{width:100%;min-height:52px;max-height:110px;resize:vertical;border:1px solid var(--border-color);border-radius:8px;background:var(--control-bg,#f4f6f9);color:inherit;padding:8px 10px}
+.rdc-composer-actions{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.rdc-tools{display:flex;flex-wrap:wrap;gap:3px}
+.rdc-tools button{width:29px;height:29px;display:grid;place-items:center;padding:0;background:transparent}
+.rdc-tools button:hover,.rdc-tools button[aria-expanded=true]{background:var(--control-bg,#f4f6f9)}
+.rdc-tools svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.rdc-composer .rdc-send{background:#234cc5;color:white;font-weight:650}
+.rdc-tools-panel{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-height:180px;overflow:auto;padding:7px;border:1px solid var(--border-color);border-radius:8px}
+.rdc-tools-panel>input,.rdc-tools-panel>textarea,.rdc-tools-panel>div,.rdc-tools-panel>small{flex:1 0 100%}
+.rdc-tools-panel label{margin:0}
+.rdc-mention-results,.rdc-staged{display:flex;flex-wrap:wrap;gap:5px}
+.rdc-staged button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-size:12px}
+.rdc-message p{margin:0}
+.rdc-message p+p{margin-top:6px}
+.rdc-message a{display:block;text-decoration:underline}
+.rdc-mention{font-weight:650}
+.rdc-poll-card summary{cursor:pointer;font-weight:650}
+.rdc-poll-card form{display:grid;gap:5px;margin-top:7px}
+.rdc-poll-card label{display:flex;align-items:center;gap:6px;margin:0}
 .rdc-status:not(:empty){padding:6px 12px;color:var(--text-muted);font-size:12px}
 .rdc-toast{display:flex;align-items:center;gap:6px;width:min(340px,calc(100vw - 40px));padding:6px;border:1px solid var(--border-color);border-inline-start:4px solid #234cc5;border-radius:10px;background:var(--card-bg,#fff);box-shadow:0 6px 28px #15213c22}
 .rdc-toast button:first-child{flex:1;min-width:0;text-align:start;background:transparent}
