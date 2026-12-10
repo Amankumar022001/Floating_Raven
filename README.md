@@ -1,42 +1,41 @@
 # Floating Raven
 
-Floating Raven brings the familiar floating chat experience from Frappe Chat back to ERPNext Desk, powered by Raven. Open the draggable Raven tab from any Desk page to find a coworker, start a conversation, or reply without leaving the screen you ’re working on.
+I missed the old Frappe Chat launcher. If I'm halfway through an ERP form, I want to answer a coworker and get back to the form without losing my place.
 
-When someone sends you a direct message, you get an instant in-Desk notification and an updated unread badge, even with the drawer closed. Click the notification to jump straight into the conversation. Floating Raven uses your existing Raven account and conversations.
+Floating Raven adds that workflow to Frappe Desk. It's a small drawer for the Raven account you already use.
 
-### Installation
+## What you can do
 
-Use a Frappe v16 bench with Python 3.14 or later and a compatible Raven checkout.
-If Raven is already available on the bench, skip its `get-app` command.
+- Open a direct message from any Desk page. Drag the Raven tab to either edge of the screen and it remembers where you left it in that browser.
+- See new direct messages in Desk. The unread badge updates while the drawer is closed, and clicking a notification opens the conversation.
+- Send files, format text, mention people, add emoji, create polls, and link ERP records from the composer.
+
+## Install
+
+Use a Frappe v16 bench running Python 3.14 or later. If Raven is already on your bench, skip the first download command. Replace `your-site` with the name of your site.
 
 ```bash
 cd /path/to/frappe-bench
-bench get-app https://github.com/frappe/raven
-bench get-app https://github.com/Amankumar022001/Floating_Raven.git --branch version-16
-bench --site <site-name> install-app raven_chat
+bench get-app raven https://github.com/frappe/raven
+bench get-app --branch version-16 raven_chat https://github.com/Amankumar022001/Floating_Raven.git
+bench --site your-site install-app raven_chat
 bench build --app raven_chat
 ```
 
-Frappe installs Raven on the target site first if it is available on the bench
-and has not already been installed there. Users need an enabled Raven account
-to see the floating chat button in Desk.
+Raven must be available on the bench. Frappe installs it first on the target site if needed. Users with an enabled Raven account will see the tab after refreshing Desk.
 
-### Contributing
+## Development
 
-This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+The [Desk hooks](raven_chat/hooks.py) load the [widget JavaScript](raven_chat/public/js/desk_chat.js) and [stylesheet](raven_chat/public/css/desk_chat.css). The widget uses Raven for conversations, permissions, and message delivery.
+
+To smoke-test a change, sign in with two enabled Raven accounts in separate browser profiles. Open an ERP form in the second profile, leave the drawer closed, then send it a message from the first profile. Open the notification and reply. Check that any edits on the ERP form are still there.
 
 ```bash
 cd apps/raven_chat
 pre-commit install
+pre-commit run --all-files
 ```
 
-Pre-commit is configured to use the following tools for checking and formatting your code:
+## License
 
-- ruff
-- eslint
-- prettier
-- pyupgrade
-
-### License
-
-mit
+[MIT](license.txt)
