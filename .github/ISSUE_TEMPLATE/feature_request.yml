@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement for Floating Raven.
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow or problem
+      description: What are you trying to do from Frappe Desk, and how do you do it today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested improvement
+      description: Describe the behavior you would like to see in Floating Raven.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Share relevant examples or screenshots with fictional data.

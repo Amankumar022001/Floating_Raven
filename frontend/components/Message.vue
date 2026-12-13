@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from "vue";
 import { Button, Checkbox, ErrorMessage, Radio, RadioGroup } from "frappe-ui";
-import { api, excerpt, messageBody } from "./raven.mjs";
+import { api, excerpt, messageBody } from "../services/raven.mjs";
 
 const props = defineProps({
 	message: { type: Object, required: true },

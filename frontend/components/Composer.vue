@@ -1,8 +1,8 @@
 <script setup>
 import { computed, nextTick, ref, toRef } from "vue";
 import { Button, Checkbox, ErrorMessage, Textarea, TextInput } from "frappe-ui";
-import { Link } from "../../frappe/ui/src/components/Link/index.ts";
-import { api, rpc, messageHTML, uploadAttachment } from "./raven.mjs";
+import { Link } from "../../../frappe/ui/src/components/Link/index.ts";
+import { api, rpc, messageHTML, uploadAttachment } from "../services/raven.mjs";
 
 const props = defineProps({
 	channelId: { type: String, required: true },

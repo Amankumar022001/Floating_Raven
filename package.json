@@ -2,6 +2,7 @@
   "name": "raven_chat",
   "private": true,
   "scripts": {
-    "build": "node frontend/build.mjs"
+    "build": "node frontend/build.mjs",
+    "test": "node --test frontend/tests/*.test.mjs"
   }
 }

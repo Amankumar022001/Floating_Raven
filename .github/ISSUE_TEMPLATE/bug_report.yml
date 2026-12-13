@@ -1,0 +1,30 @@
+name: Bug report
+description: Report unexpected behavior in Floating Raven.
+title: "[Bug]: "
+body:
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Affected feature
+      options:
+        - Launcher or drawer
+        - Direct messages or channels
+        - Message search or unread filters
+        - Desktop notifications
+        - Voice calls
+        - Installation or build
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the expected result and what happened. Use fictional data in examples and screenshots.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Floating Raven, Frappe and Raven versions, plus browser and OS if relevant.

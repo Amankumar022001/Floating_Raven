@@ -1,7 +1,7 @@
 import { mountVueIsland } from "@framework/ui/island";
 import { setConfig } from "frappe-ui";
-import Drawer from "./Drawer.vue";
-import "./drawer.css";
+import Drawer from "./components/Drawer.vue";
+import "./styles/drawer.css";
 setConfig("requestHeaders", () => ({
   "X-Frappe-CSRF-Token": frappe.csrf_token,
 }));
