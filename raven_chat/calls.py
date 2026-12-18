@@ -62,22 +62,41 @@ def _emit(user, kind, call_id, **data):
 	frappe.publish_realtime(EVENT, {"kind": kind, "call_id": call_id, **data}, user=user)
 
 
-def _peer(channel_id, current):
-	channel = frappe.db.get_value(
-		"Raven Channel", channel_id, ["is_direct_message", "is_archived", "is_self_message"], as_dict=True
-	)
-	if not channel or not channel.is_direct_message or channel.is_archived or channel.is_self_message:
-		frappe.throw(_("Select an active Raven direct message."), frappe.PermissionError)
-	users = set(frappe.get_all("Raven Channel Member", filters={"channel_id": channel_id}, pluck="user_id"))
-	if current not in users or len(users) != 2:
-		frappe.throw(_("You cannot call from this conversation."), frappe.PermissionError)
-	peer = next(iter(users - {current}))
-	for user in (current, peer):
-		if not frappe.db.get_value("Raven User", user, "enabled") or not frappe.db.get_value(
-			"User", user, "enabled"
-		):
-			frappe.throw(_("Both users need an enabled Raven account."), frappe.PermissionError)
-	return peer
+def _peer(channel_id, current, *, required=True):
+	# Read the whole DM in one statement. Keep disabled or missing accounts in
+	# the result so a third member cannot be hidden by an enabled-user filter.
+	channel = frappe.qb.DocType("Raven Channel")
+	member = frappe.qb.DocType("Raven Channel Member")
+	raven_user = frappe.qb.DocType("Raven User")
+	user = frappe.qb.DocType("User")
+	rows = (
+		frappe.qb.from_(channel)
+		.left_join(member)
+		.on(member.channel_id == channel.name)
+		.left_join(raven_user)
+		.on(raven_user.name == member.user_id)
+		.left_join(user)
+		.on(user.name == member.user_id)
+		.select(member.user_id, raven_user.enabled, user.enabled)
+		.where(
+			(channel.name == channel_id)
+			& (channel.is_direct_message == 1)
+			& (channel.is_archived == 0)
+			& (channel.is_self_message == 0)
+		)
+	).run()
+	users = {row[0] for row in rows}
+	if not rows:
+		error = _("Select an active Raven direct message.")
+	elif current not in users or len(users) != 2 or None in users:
+		error = _("You cannot call from this conversation.")
+	elif not all(raven_enabled and enabled for _, raven_enabled, enabled in rows):
+		error = _("Both users need an enabled Raven account.")
+	else:
+		return next(iter(users - {current}))
+	if required:
+		frappe.throw(error, frappe.PermissionError)
+	return None
 
 
 def _ice_servers(user):
@@ -104,6 +123,13 @@ def _member(call_id, user):
 	if _expired(call, time.time()):
 		_release(call)
 		return None
+	# Calls cached before channel binding cannot safely be reauthorized.
+	channel_id = call.get("channel_id")
+	if not channel_id or _peer(channel_id, call["caller"], required=False) != call["callee"]:
+		_release(call)
+		for participant in (call["caller"], call["callee"]):
+			_emit(participant, "ended", call_id)
+		return None
 	return call
 
 
@@ -122,6 +148,7 @@ def start(channel_id: str):
 		_store(
 			{
 				"id": call_id,
+				"channel_id": channel_id,
 				"caller": current,
 				"callee": peer,
 				"state": "ringing",

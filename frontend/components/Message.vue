@@ -1,13 +1,23 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Button, Checkbox, ErrorMessage, Radio, RadioGroup } from "frappe-ui";
-import { api, excerpt, messageBody } from "../services/raven.mjs";
+import { api, excerpt, hasDocumentLink, messageBody } from "../services/raven.mjs";
+import DocumentLink from "./DocumentLink.vue";
+import MessageActions from "./MessageActions.vue";
 
 const props = defineProps({
+	open: Boolean,
+	accessRevision: Number,
 	message: { type: Object, required: true },
 	user: { type: String, required: true },
 });
+const emit = defineEmits(["changed"]);
 const expanded = ref(false);
+let pollRequest = 0;
+watch(() => [props.message.pollRevision, props.message], () => {
+	if (expanded.value && props.message.poll_id) loadPoll();
+});
+
 const loading = ref(false);
 const error = ref("");
 const poll = ref(null);
@@ -27,11 +37,7 @@ const attachment = computed(() => {
 		/* Ignore malformed file links. */
 	}
 });
-const record = computed(() => {
-	const { link_doctype, link_document } = props.message;
-	if (link_doctype && link_document)
-		return frappe.utils.get_form_link(link_doctype, link_document);
-});
+const record = computed(() => hasDocumentLink(props.message));
 
 const vMessageBody = {
 	mounted(element, { value }) {
@@ -42,19 +48,30 @@ const vMessageBody = {
 	},
 };
 
-async function loadPoll() {
+defineExpose({
+	refreshPoll() {
+		if (expanded.value && props.message.poll_id) return loadPoll(true);
+	},
+});
+
+async function loadPoll(recovering = false) {
+	const request = ++pollRequest;
 	loading.value = true;
 	error.value = "";
 	try {
 		const result = await api("raven_poll.get_poll", { message_id: props.message.name });
+		if (request !== pollRequest || result.poll.name !== props.message.poll_id) return;
 		poll.value = result.poll;
 		votes.value = result.current_user_votes.map((vote) => vote.option);
 		selected.value = [...votes.value];
 		selection.value = votes.value[0];
 	} catch {
-		error.value = "Could not load poll. Close and reopen to retry.";
+		if (request === pollRequest) {
+			error.value = "Could not load poll. Close and reopen to retry.";
+			if (recovering && expanded.value) throw new Error("Poll recovery failed");
+		}
 	} finally {
-		loading.value = false;
+		if (request === pollRequest) loading.value = false;
 	}
 }
 
@@ -100,7 +117,13 @@ async function vote() {
 </script>
 
 <template>
-	<div class="rdc-message" :class="{ 'rdc-mine': own }" :data-message-id="message.name">
+	<div
+		class="rdc-message"
+		:class="{ 'rdc-mine': own }"
+		:data-message-id="message.name"
+		:data-channel-id="message.channel_id"
+		:data-creation="message.creation"
+	>
 		<template v-if="message.poll_id">
 			<Button
 				variant="ghost"
@@ -152,12 +175,18 @@ async function vote() {
 				icon-left="lucide-paperclip"
 				>{{ excerpt(message) || "Open attachment" }}</Button
 			>
-			<Button v-if="record" :href="record" variant="ghost" icon-left="lucide-file-text"
-				>{{ message.link_doctype }}: {{ message.link_document }}</Button
-			>
+			<DocumentLink v-if="record && open" :key="accessRevision" :message-id="message.name" />
 			<span v-if="!message.text && !attachment && !record">{{
 				excerpt(message) || "Message"
 			}}</span>
 		</template>
+		<MessageActions
+			v-if="message.name && message.message_type !== 'System'"
+			:message="message"
+			:open="open"
+			:own="own"
+			:user="user"
+			@changed="(kind, row) => emit('changed', kind, row)"
+		/>
 	</div>
 </template>

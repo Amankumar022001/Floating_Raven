@@ -1,8 +1,8 @@
 <script setup>
 import { computed, nextTick, ref, toRef } from "vue";
 import { Button, Checkbox, ErrorMessage, Textarea, TextInput } from "frappe-ui";
-import { Link } from "../../../frappe/ui/src/components/Link/index.ts";
-import { api, rpc, messageHTML, uploadAttachment } from "../services/raven.mjs";
+import { Link } from "@framework/ui";
+import { api, rpc, emoji, messageHTML, uploadAttachment } from "../services/raven.mjs";
 
 const props = defineProps({
 	channelId: { type: String, required: true },
@@ -38,9 +38,6 @@ const formats = [
 	["Strike", "~~"],
 	["Code", String.fromCharCode(96)],
 ];
-const emoji = [
-	0x1f604, 0x1f602, 0x1f642, 0x1f914, 0x1f44d, 0x1f44f, 0x1f389, 0x1f64f, 0x2764, 0x2705,
-].map((code) => String.fromCodePoint(code));
 const mentions = computed(() => {
 	const search = query.value.trim().toLowerCase();
 	return props.people
@@ -192,7 +189,7 @@ async function send() {
 		const users = new Map(
 			props.people.filter((person) => person.enabled).map((person) => [person.name, person])
 		);
-		await api(
+		const sent = await api(
 			"raven_message.send_message_with_attachments",
 			{
 				channel_id: channelId,
@@ -207,7 +204,7 @@ async function send() {
 		draft.files = [];
 		removeRecord();
 		tool.value = "";
-		emit("sent", channelId);
+		emit("sent", channelId, sent);
 	} catch {
 		error.value = "Could not send the message. Your draft is still here.";
 	} finally {

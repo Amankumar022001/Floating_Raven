@@ -1,13 +1,17 @@
 [project]
 name = "raven_chat"
 authors = [
-    { name = "SBMPL", email = "raven-chat@example.com"}
+    { name = "Amankumar022001" }
 ]
 description = "Raven conversations and voice calls in Frappe Desk"
 requires-python = ">=3.14"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/Amankumar022001/Floating_Raven"
+Issues = "https://github.com/Amankumar022001/Floating_Raven/issues"
 
 [build-system]
 requires = ["flit_core >=3.4,<4"]

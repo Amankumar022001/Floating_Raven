@@ -28,6 +28,13 @@ The demo uses fictional chat and ERP records.
 - Search message text across joined conversations and open a matching result in context.
 - See new direct messages in Desk. The unread badge updates while the drawer is closed, and clicking a notification opens the conversation.
 - Send files, format text, mention people, add emoji, create polls, and link ERP records from the composer.
+- Edit your own messages with the pencil. Editing is available when the drawer can preserve the existing formatting. Use native Raven for richer content such as mentions.
+- Delete your own messages with the trash icon and confirm permanent deletion. The drawer hides this action for thread starters.
+- Choose the smile icon under a message to react. Select an existing reaction to add or remove your own reaction. Hover over the count to see who reacted.
+
+## Support
+
+Report bugs and request features through [GitHub Issues](https://github.com/Amankumar022001/Floating_Raven/issues). For security concerns, follow the [private reporting instructions](SECURITY.md). Keep private conversations, credentials and customer data out of public reports.
 
 ## Desktop notifications
 
@@ -43,24 +50,123 @@ and Decline in Desk. Incoming calls ring after the browser has allowed page audi
 Click or press a key in Desk once after opening it to enable sound. The **Silence
 ringtone** button quiets the current call. Call controls stay available when the drawer is closed.
 
-Microphone access requires HTTPS or localhost. For users on different networks,
-configure a TURN server. Set `raven_call_turn_url` and `raven_call_turn_secret` in the
-site configuration to use a TURN server that supports time-limited HMAC credentials.
-Set `raven_call_stun_url` if you also provide a STUN server.
-
 ## Install
 
-Use a Frappe v16 bench with Desk island support and Python 3.14 or later. If Raven is already on your bench, skip the first download command. Replace `your-site` with the name of your site.
+Floating Raven adds a drawer to Desk. It uses native Raven for accounts, conversations and permissions. You can install it without ERPNext or HRMS.
+
+### Prerequisites
+
+Use a working Bench installation with MariaDB, Redis and the build tools required by Frappe. The table distinguishes the versions declared in [pyproject.toml](pyproject.toml) from the combination verified together.
+
+| Component | Requirement | Tested locally |
+| --- | --- | --- |
+| Frappe | >=16.0.0, <17.0.0 with Desk Island support | 16.65.0 |
+| Native Raven | >=3.2.0, <4.0.0 | 3.2.0 |
+| Python | Floating Raven declares >=3.14. Frappe 16.65.0 requires 3.14.x. | 3.14.7 |
+| Node.js | >=24 for the tested Frappe version | 24.19.0 |
+| Yarn | Use Yarn Classic with the repository lockfile | 1.22.22 |
+
+Other combinations within the declared ranges have not been verified. Branch tips can change. Check the versions you obtain with `bench version` before installing on a live site.
+
+### Fresh installation
+
+For a new development bench, run these commands from its parent directory. If you already have a compatible bench and site, change to the bench directory and skip these three commands. Replace `chat.localhost` throughout with your site name.
 
 ```bash
-cd /path/to/frappe-bench
+bench init --frappe-branch version-16 --python python3.14 chat-bench
+cd chat-bench
+bench new-site chat.localhost
+```
+
+Download each app once per bench. Skip a download if that app is already present at a compatible revision. Keep the standard sibling directories `apps/frappe`, `apps/raven` and `apps/raven_chat`. The Island builder uses Frappe's local UI package.
+
+```bash
 bench get-app raven https://github.com/frappe/raven
 bench get-app --branch version-16 raven_chat https://github.com/Amankumar022001/Floating_Raven.git
-bench --site your-site install-app raven_chat
+bench version
+```
+
+Install the apps on the intended site. Skip the Raven installation line if Raven is already installed there. Run the build from the bench directory. Assets are shared across sites on that bench.
+
+```bash
+bench --site chat.localhost install-app raven
+bench --site chat.localhost install-app raven_chat
+bench build --app raven_chat
+bench --site chat.localhost list-apps
+```
+
+On a new local development bench, run `bench start`. On an existing managed bench, follow its normal service activation procedure. Complete site and Raven setup, then sign in to Desk as a System User with an enabled Raven account. Open the Raven tab or press **Alt+R**. Check that the drawer opens, select a joined conversation and exchange a message with a second account.
+
+## Optional calling configuration
+
+Messaging works without any call settings. For voice calls, use HTTPS or localhost and allow microphone access in both browsers. To use your own connectivity services, set these optional keys in the target site's private `site_config.json` through your normal configuration management process.
+
+| Setting | Purpose |
+| --- | --- |
+| `raven_call_stun_url` | A STUN URI for discovering network addresses. |
+| `raven_call_turn_url` | A TURN or TURNS URI for relaying audio when a direct connection fails. |
+| `raven_call_turn_secret` | The shared secret configured on a TURN server that supports time-limited HMAC credentials. |
+
+Set the two TURN keys together. The server issues temporary credentials valid for one hour. Keep the shared secret out of browser code, source control, screenshots and logs. Protect site configuration backups and rotate the secret on both sides if exposed. Local browser calls were tested with simulated media. Physical devices and calls across separate networks remain unverified.
+
+## Upgrade and migrate
+
+Review the target revision and its Frappe and Raven requirements. Plan for a shared asset build and any process restart across the bench. Back up every affected site, its files and private configuration, including its encryption key. Verify the backups can be restored.
+Record the current app revisions and check for local edits. Stop if there is uncommitted work. On a clean checkout tracking the intended release branch, update only Floating Raven. Review the incoming revision before applying it.
+From the bench directory, refresh dependencies, migrate each site using Floating Raven and rebuild the assets. The example covers one site.
+
+```bash
+bench --site chat.localhost backup --with-files
+bench version
+git -C apps/raven_chat status --short --branch
+```
+
+After confirming the backup, branch and clean working tree, run the following commands. The source update assumes the configured upstream is the reviewed release.
+
+```bash
+git -C apps/raven_chat pull --ff-only
+bench pip install -e ./apps/raven_chat
+(cd apps/raven_chat && yarn install --frozen-lockfile --production=false)
+bench --site chat.localhost migrate
 bench build --app raven_chat
 ```
 
-Raven must be available on the bench. Frappe installs it first on the target site if needed. Users with an enabled Raven account will see the tab after refreshing Desk.
+Keep `.yarnrc` and `yarn.lock` with the app. If the frozen install fails, check the tool versions and checkout before proceeding. Do not regenerate the lockfile on the server. Follow the bench's normal process restart procedure to load Python changes. Refresh Desk and verify messaging, realtime delivery and a document preview with an authorized account.
+
+New linked messages use native Raven references. Migration does not automatically convert historical encrypted links. Keep the original site encryption key available for those links.
+
+## Uninstall and reinstall
+
+Back up the site first. Review the uninstall prompt and confirm the target site before continuing.
+
+```bash
+bench --site chat.localhost backup --with-files
+bench --site chat.localhost uninstall-app raven_chat
+bench --site chat.localhost list-apps
+```
+
+After refreshing Desk, the launcher, Island registration and Floating Raven overrides should be inactive on that site. Native Raven stays installed and retains its conversations, messages and memberships. Older encrypted references need Floating Raven and the site's original encryption key to resolve. Site uninstall can leave the app checkout, dependencies and built files on the shared bench. Keep them for other sites using the app.
+
+To reinstall from the existing checkout, run the following commands and repeat the Desk check.
+
+```bash
+bench --site chat.localhost install-app raven_chat
+bench build --app raven_chat
+```
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| No Raven tab | Run `bench --site chat.localhost list-apps`. Confirm both apps are installed. Sign in to Desk and check that the current user's Raven profile exists and is enabled. |
+| Drawer fails to open | Check browser network requests for the Desk launcher and Island JS and CSS. Verify the build completed, run `bench build --app raven_chat` from the bench directory and reload Desk. |
+| Messages arrive only after refreshing | Check the authenticated Socket.IO connection, the bench realtime service and WebSocket forwarding. Confirm both users belong to the conversation. |
+| Document preview denied | Verify access to the message and read permission on the linked document. A conversation membership alone does not grant document access. For historical links, check that the site retained its encryption key. |
+| Voice call cannot connect | Use an active two-person direct message with both accounts enabled. Check microphone permissions, HTTPS, realtime connectivity and the TURN server if direct connections fail. |
+
+### Known preview limitation
+
+After permission revocation, a preview already open in native Raven may continue to show previously fetched content until reconnect or reload. New requests for the protected document and preview were denied in the tested scenario. Reload native Raven to clear a stale preview.
 
 ## Development
 
@@ -71,7 +177,7 @@ To smoke-test a change, sign in with two enabled Raven accounts in separate brow
 ```bash
 cd apps/raven_chat
 npm test
-python -m unittest discover -s raven_chat/tests
+../../env/bin/python -m unittest discover -s raven_chat/tests
 pre-commit install
 pre-commit run --all-files
 ```

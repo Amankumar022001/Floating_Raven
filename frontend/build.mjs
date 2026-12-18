@@ -1,18 +1,11 @@
 import { fileURLToPath } from "node:url";
-import { buildIslands } from "../../frappe/ui/vite/island/index.js";
-import {
-  TOOLCHAIN_ROOT,
-  installToolchain,
-  toolchainResolver,
-} from "../../frappe/ui/vite/island/toolchain.js";
+import { buildIslands } from "@framework/ui/vite/island";
 
-installToolchain();
 await buildIslands({
   app: "raven_chat",
-  root: TOOLCHAIN_ROOT,
+  root: fileURLToPath(new URL("../", import.meta.url)),
   entries: {
-    "raven_chat.drawer": fileURLToPath(new URL("./index.mjs", import.meta.url)),
+    "raven_chat.drawer": "frontend/index.mjs",
   },
   production: true,
-  plugins: [toolchainResolver([import.meta.dirname])],
 });

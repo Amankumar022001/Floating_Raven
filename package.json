@@ -4,5 +4,20 @@
   "scripts": {
     "build": "node frontend/build.mjs",
     "test": "node --test frontend/tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@framework/ui": "link:../frappe/ui",
+    "@vueuse/core": "^11.3.0",
+    "frappe-ui": "1.1.0",
+    "vue": "^3.5.41",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.8",
+    "autoprefixer": "^10.5.4",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.5",
+    "postcss": "8.5.28"
   }
 }

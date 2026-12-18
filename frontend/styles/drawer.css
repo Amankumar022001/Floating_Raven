@@ -443,3 +443,31 @@
 .rdc-call-note:not(.rdc-call-note--docked) {
 	border-bottom: 1px solid var(--outline-gray-2);
 }
+
+.rdc-actions {
+	margin-top: 4px;
+	white-space: normal;
+}
+.rdc-actions .rdc-tools {
+	align-items: center;
+}
+.rdc-actions .rdc-chip {
+	padding: 2px 6px;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 12px;
+	background: var(--surface-white);
+	cursor: pointer;
+}
+.rdc-actions .rdc-chip:hover,
+.rdc-actions .rdc-chip[aria-pressed="true"] {
+	border-color: var(--outline-blue-2, #4492ea);
+	background: var(--surface-blue-2);
+}
+.rdc-edit {
+	width: 246px;
+	max-width: 100%;
+}
+.rdc-edit .rdc-tools {
+	justify-content: flex-end;
+	margin-top: 6px;
+}

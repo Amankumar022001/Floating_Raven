@@ -1,9 +1,12 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { Alert, Avatar, Badge, Button, ItemListRow, TextInput } from "frappe-ui";
 import Composer from "./Composer.vue";
 import ChatMessage from "./Message.vue";
 import VoiceCall from "./VoiceCall.vue";
+import { trackVisibleMessages } from "../services/read_tracking.mjs";
+import { messageWindow } from "../services/message_window.mjs";
+import { bindRealtime } from "../services/realtime.mjs";
 import { desktopAlerts } from "../services/desktop_alerts.mjs";
 import { bindChatTab } from "../services/drag_tab.mjs";
 import { useMessageSearch } from "../composables/useMessageSearch.mjs";
@@ -26,6 +29,13 @@ const search = ref();
 const composer = ref();
 const list = ref();
 const stream = ref();
+const messageViews = ref([]);
+const accessRevision = ref(0);
+function refreshAccess() {
+	accessRevision.value++;
+}
+
+const connection = ref("connected");
 const callOverlay = ref();
 const inlineCall = ref();
 const open = ref(false);
@@ -46,8 +56,12 @@ const openingConversation = ref(false);
 let refreshTimer, loadTimer, noticeTimer;
 let latestRefresh = 0;
 let latestLoad = 0;
+let currentWindow;
+let readTracker;
+let countsRequest = 0;
+const recoveringEvents = new Map();
 let viewRevision = 0;
-let disposeTab;
+let disposeTab, subscriptions;
 
 const title = (channel) =>
 	channel?.is_direct_message
@@ -158,6 +172,7 @@ const searchRows = computed(() =>
 
 async function refresh() {
 	const request = ++latestRefresh;
+	const countVersion = ++countsRequest;
 	const [results, counts] = await Promise.all([
 		api("raven_channel.get_channels", { hide_archived: 1 }),
 		api("raven_message.get_unread_count_for_channels"),
@@ -167,7 +182,7 @@ async function refresh() {
 	const key = list.value?.contains(focused) ? focused.dataset.rowKey : undefined;
 	const next = drawerConversations(results, counts);
 	channels.value = next.channels;
-	unread.value = next.unread;
+	if (countVersion === countsRequest) unread.value = next.unread;
 	if (key) {
 		await nextTick();
 		if (!open.value || active.value) return;
@@ -178,9 +193,21 @@ async function refresh() {
 	}
 }
 
+async function refreshCounts() {
+	const request = ++countsRequest;
+	const counts = await api("raven_message.get_unread_count_for_channels");
+	if (request !== countsRequest) return;
+	if (counts.some((row) => !byId(row.name))) return refresh();
+	unread.value = drawerConversations(channels.value, counts).unread;
+}
+
 function queueRefresh() {
 	clearTimeout(refreshTimer);
-	refreshTimer = setTimeout(() => refresh().catch(() => {}), 200);
+	refreshTimer = setTimeout(() => {
+		const needList = active.value ? !byId(active.value.name) : open.value;
+		const update = needList ? refresh() : refreshCounts();
+		update.catch(() => {});
+	}, 200);
 }
 
 async function fetchPeople() {
@@ -205,8 +232,15 @@ async function show() {
 	}
 }
 
+function stopTracking() {
+	readTracker?.dispose();
+	readTracker = undefined;
+}
+
 function close(restoreFocus = true) {
 	open.value = false;
+	currentWindow?.cancel();
+	stopTracking();
 	viewRevision++;
 	if (restoreFocus) launcher.value?.$el.focus();
 }
@@ -216,6 +250,7 @@ function toggle() {
 }
 
 function pickCoworker(value = false) {
+	stopTracking();
 	viewRevision++;
 	active.value = null;
 	choosing.value = value;
@@ -239,7 +274,11 @@ function openChannel(channel, messageId = null) {
 			key: undefined,
 			busy: false,
 		});
-	if (active.value?.name !== channel.name) messages.value = [];
+	if (active.value?.name !== channel.name) {
+		messages.value = [];
+		currentWindow = messageWindow(channel.name);
+		stopTracking();
+	}
 	viewRevision++;
 	active.value = channel;
 	listMode.value = channel.is_direct_message ? "messages" : "channels";
@@ -284,6 +323,8 @@ async function startChat(person) {
 async function loadMessages(id, scrollToLatest = false) {
 	const request = ++latestLoad;
 	const target = jumpTarget.value;
+	const windowState = currentWindow;
+	windowState.begin();
 	try {
 		const page = await api("chat_stream.get_messages", {
 			channel_id: id,
@@ -291,7 +332,11 @@ async function loadMessages(id, scrollToLatest = false) {
 			...(target ? { base_message: target } : {}),
 			update_last_visit: "false",
 		});
-		if (request !== latestLoad || active.value?.name !== id || !visible()) return;
+		if (request !== latestLoad || active.value?.name !== id) return;
+		if (!visible()) {
+			windowState.cancel();
+			return;
+		}
 		const box = stream.value;
 		if (!box) return;
 		const items = page.messages || [];
@@ -308,7 +353,7 @@ async function loadMessages(id, scrollToLatest = false) {
 			  );
 		const previousScroll = box.scrollTop;
 		const offset = anchor?.getBoundingClientRect().top;
-		messages.value = [...items].reverse();
+		messages.value = windowState.finish(items, Boolean(target));
 		await nextTick();
 		if (request !== latestLoad || active.value?.name !== id || !visible()) return;
 		if (target) {
@@ -320,26 +365,22 @@ async function loadMessages(id, scrollToLatest = false) {
 					(box.clientHeight - item.offsetHeight) / 2;
 			}
 			status.value = item ? "" : "This message is no longer available.";
-			return;
+		} else {
+			if (followsLatest) box.scrollTop = box.scrollHeight;
+			else {
+				box.scrollTop = previousScroll;
+				if (anchor) box.scrollTop += anchor.getBoundingClientRect().top - offset;
+			}
+			status.value = messages.value.length ? "" : "No messages yet.";
 		}
-		if (followsLatest) box.scrollTop = box.scrollHeight;
-		else {
-			box.scrollTop = previousScroll;
-			if (anchor) box.scrollTop += anchor.getBoundingClientRect().top - offset;
-		}
-		status.value = items.length ? "" : "No messages yet.";
-		const latest = items[0]?.creation;
-		if (latest && latest > (page.last_visit || "")) {
-			await api(
-				"raven_channel_member.track_visit",
-				{ channel_id: id, last_visit: latest },
-				true
-			);
-			queueRefresh();
-		}
+		if (readTracker) readTracker.resume(page.last_visit);
+		else readTracker = trackVisibleMessages(box, id, page.last_visit, api, queueRefresh);
+
 	} catch {
-		if (request === latestLoad && active.value?.name === id)
+		if (request === latestLoad && active.value?.name === id) {
+			windowState.cancel();
 			status.value = "Could not update the conversation. Reopen it to retry.";
+		}
 	}
 }
 
@@ -355,12 +396,76 @@ function queueLoad(id) {
 	}, 200);
 }
 
-function onSent(id) {
-	if (active.value?.name === id && jumpTarget.value) showLatest();
-	else if (active.value?.name === id && stream.value)
-		stream.value.scrollTop = stream.value.scrollHeight;
-	queueLoad(id);
-	queueRefresh();
+function receiveMessage(kind, event, recovering = false) {
+	const id = active.value?.name;
+	if (!open.value || !id || event?.channel_id !== id) return;
+	const box = stream.value;
+	const follow = box && box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+	const key = kind + ":" + event.message_id;
+	if (!recovering) recoveringEvents.delete(key);
+	const result = currentWindow.receive(messages.value, kind, event, Boolean(jumpTarget.value));
+	if (result === "recover" && !recovering) {
+		if (frappe.boot.developer_mode) console.warn("Incomplete Raven event", kind);
+		recoverMessage(id, event.message_id, kind, key);
+		return;
+	}
+	if (result === "deleted" && !messages.value.length) status.value = "No messages yet.";
+	if (result !== "created") return;
+	if (status.value === "No messages yet.") status.value = "";
+	if (follow) nextTick(() => {
+		if (box === stream.value) box.scrollTop = box.scrollHeight;
+	});
+}
+
+function onMessageChanged(kind, row) {
+	if (!open.value || active.value?.name !== row.channel_id) return;
+	if (kind === "message_deleted") {
+		receiveMessage(kind, { channel_id: row.channel_id, message_id: row.name });
+	} else {
+		recoverMessage(row.channel_id, row.name, kind, kind + ":" + row.name);
+	}
+	refresh().catch(() => {});
+}
+
+async function recoverMessage(id, name, kind, key) {
+	const revision = viewRevision;
+	const token = Symbol();
+	recoveringEvents.set(key, token);
+	try {
+		const batch = await api("raven_message.get_message_batch", { message_id: name });
+		if (revision !== viewRevision || recoveringEvents.get(key) !== token) return;
+		const row = batch.find((item) => item.name === name && item.channel_id === id);
+		if (!row) return;
+		const event = { channel_id: id, message_id: name };
+		if (kind === "message_reacted") event.reactions = row.message_reactions || {};
+		else if (kind === "message_edited") {
+			const { creation, owner, ...patch } = row;
+			event.message_details = patch;
+		} else event.message_details = row;
+		receiveMessage(kind, event, true);
+	} catch {
+		if (revision === viewRevision && recoveringEvents.get(key) === token)
+			status.value = "Could not update this message.";
+	} finally {
+		if (recoveringEvents.get(key) === token) recoveringEvents.delete(key);
+	}
+}
+
+function onSent(id, sent) {
+	if (!open.value || active.value?.name !== id) return;
+	if (jumpTarget.value) return showLatest();
+	if (Array.isArray(sent)) {
+		for (const row of sent) {
+			receiveMessage("message_created", {
+				channel_id: id,
+				message_id: row.name,
+				message_details: row,
+			});
+		}
+	}
+	nextTick(() => {
+		if (active.value?.name === id && stream.value) stream.value.scrollTop = stream.value.scrollHeight;
+	});
 }
 
 async function toggleDesktop() {
@@ -384,9 +489,14 @@ function openNotice() {
 
 function onRealtime(event) {
 	queueRefresh();
-	if (!event.channel_id) return;
+	if (!event?.channel_id) return;
+	if (event.event_type === "track_visit" && event.channel_id === active.value?.name)
+		readTracker?.acknowledge(event.last_visit);
 	const viewing = visible() && active.value?.name === event.channel_id;
-	if (viewing && event.event_type !== "track_visit") queueLoad(event.channel_id);
+	// A newly created DM may still be waiting for its membership list.
+	if (viewing && !activeMembership.value && event.event_type === "new_message") {
+		queueLoad(event.channel_id);
+	}
 	const channel = byId(event.channel_id);
 	if (
 		!event.is_dm_channel ||
@@ -411,10 +521,64 @@ function onRealtime(event) {
 	noticeTimer = setTimeout(() => (notice.value = null), 9000);
 }
 
-function reconnect() {
-	if (document.hidden) return;
-	queueRefresh();
-	if (visible() && active.value) queueLoad(active.value.name);
+async function recoverConversation(connected) {
+	const revision = viewRevision;
+	const id = open.value && active.value?.name;
+	const box = stream.value;
+	const target = jumpTarget.value;
+	const windowState = currentWindow;
+	clearTimeout(refreshTimer);
+	clearTimeout(loadTimer);
+	if (!id || !box) {
+		if (open.value) await refresh();
+		else await refreshCounts();
+		return;
+	}
+
+	// Supersede any load started before the interruption.
+	const request = ++latestLoad;
+	const current = () =>
+		connected() && revision === viewRevision && request === latestLoad && box === stream.value;
+	let follow, anchor, offset;
+	function rememberPosition() {
+		follow = !target && box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+		if (follow) return;
+		const top = box.getBoundingClientRect().top;
+		anchor = [...box.children].find((row) => row.getBoundingClientRect().bottom > top);
+		offset = anchor?.getBoundingClientRect().top;
+	}
+
+	let page;
+	try {
+		page = await windowState.reconcile(messages.value, api, current, target, rememberPosition);
+	} catch (error) {
+		if (current()) throw error;
+		return;
+	}
+	if (!current() || !page) return;
+	if (status.value === "Loading messages..." || status.value.startsWith("Could not update the conversation")
+		|| status.value === "No messages yet.") {
+		status.value = messages.value.length ? "" : "No messages yet.";
+	}
+	await nextTick();
+	if (!current()) return;
+	if (follow) box.scrollTop = box.scrollHeight;
+	else if (anchor?.parentElement === box) box.scrollTop += anchor.getBoundingClientRect().top - offset;
+	if (readTracker) readTracker.resume(page.last_visit);
+	else readTracker = trackVisibleMessages(box, id, page.last_visit, api, queueRefresh);
+
+	const results = await Promise.allSettled([
+		refreshCounts(),
+		...messageViews.value.map((view) => view.refreshPoll()),
+	]);
+	if (current() && results.some((result) => result.status === "rejected"))
+		throw new Error("Conversation recovery incomplete");
+}
+
+function onVisible() {
+	refreshAccess();
+	if (visible() && active.value && !readTracker && connection.value === "connected")
+		loadMessages(active.value.name);
 }
 
 function outside(event) {
@@ -433,12 +597,22 @@ function shortcutAction(event) {
 	toggle();
 }
 
+const activeMembership = computed(() => (open.value && active.value ? byId(active.value.name) : null));
+watch(activeMembership, (channel) => subscriptions?.select(channel));
+
 onMounted(() => {
 	disposeTab = bindChatTab(root.value, launcher.value.$el, user, toggle);
 	document.addEventListener("click", outside, true);
-	document.addEventListener("visibilitychange", reconnect);
-	frappe.realtime.on("raven:unread_channel_count_updated", onRealtime);
-	frappe.realtime.on("connect", reconnect);
+	document.addEventListener("visibilitychange", onVisible);
+	window.addEventListener("focus", refreshAccess);
+	subscriptions = bindRealtime(
+		frappe.realtime, onRealtime, recoverConversation, undefined, receiveMessage,
+		(state) => {
+			connection.value = state;
+			if (state === "connected") refreshAccess();
+		},
+		refreshAccess
+	);
 	frappe.ui.keys.add_shortcut({
 		shortcut: shortcut.toLowerCase(),
 		description: "Open or close Floating Raven",
@@ -453,9 +627,11 @@ onBeforeUnmount(() => {
 	disposeTab?.();
 	for (const timer of [refreshTimer, loadTimer, noticeTimer]) clearTimeout(timer);
 	document.removeEventListener("click", outside, true);
-	document.removeEventListener("visibilitychange", reconnect);
-	frappe.realtime.off("raven:unread_channel_count_updated", onRealtime);
-	frappe.realtime.off("connect", reconnect);
+	document.removeEventListener("visibilitychange", onVisible);
+	window.removeEventListener("focus", refreshAccess);
+	latestLoad++;
+	stopTracking();
+	subscriptions?.dispose();
 	const shortcuts = frappe.ui.keys.standard_shortcuts;
 	const index = shortcuts.findIndex((item) => item.action === shortcutAction);
 	if (index !== -1) {
@@ -534,6 +710,9 @@ onBeforeUnmount(() => {
 					/>
 				</header>
 				<div ref="inlineCall"></div>
+				<p v-if="connection !== 'connected'" class="rdc-status" role="status">
+					{{ connection === "offline" ? "Offline" : connection === "recovering" ? "Recovering..." : "Reconnecting..." }}
+				</p>
 				<template v-if="!active">
 					<div
 						v-if="!choosing"
@@ -665,9 +844,13 @@ onBeforeUnmount(() => {
 					>
 					<div ref="stream" class="rdc-messages" aria-label="Recent messages">
 						<ChatMessage
+							@changed="onMessageChanged"
 							v-for="message in messages"
+							ref="messageViews"
 							:key="message.name"
 							:message="message"
+							:open="open"
+							:access-revision="accessRevision"
 							:class="{ 'rdc-search-target': message.name === jumpTarget }"
 							:user="user"
 						/>

@@ -20,6 +20,16 @@ export const rpc = async (method, args = {}, write = false) => {
 export const api = (method, args, write) =>
   rpc("raven.api." + method, args, write);
 
+export function hasDocumentLink(message) {
+  if (message.link_doctype && message.link_document) return true;
+  const data = message.json;
+  try {
+    return Boolean((typeof data === "string" ? JSON.parse(data) : data)?.raven_chat_document);
+  } catch {
+    return false;
+  }
+}
+
 export function drawerConversations(results, counts) {
   const channels = results.filter((channel) => channel.member_id && !channel.is_archived);
   const joined = new Set(channels.map((channel) => channel.name));
@@ -170,4 +180,44 @@ export function messageBody(html) {
   }
   for (const child of template.content.childNodes) copy(child, fragment);
   return fragment;
+}
+
+export const emoji = [
+	0x1f604, 0x1f602, 0x1f642, 0x1f914, 0x1f44d, 0x1f44f, 0x1f389, 0x1f64f, 0x2764, 0x2705,
+].map((code) => String.fromCodePoint(code));
+
+// Only offer inline editing when the composer can round-trip the existing markup.
+export function editableDraft(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const marks = { STRONG: "**", EM: "*", S: "~~", CODE: String.fromCodePoint(96) };
+  let text = "";
+  for (const child of template.content.firstChild?.childNodes || []) {
+    if (child.nodeType === 3) text += child.textContent;
+    else if (child.nodeName === "BR") text += "\n";
+    else if (marks[child.nodeName]) {
+      const mark = marks[child.nodeName];
+      text += mark + child.textContent + mark;
+    } else return null;
+  }
+  const check = document.createElement("template");
+  check.innerHTML = messageHTML(text, new Map());
+  return text.trim() && check.innerHTML === template.innerHTML ? text : null;
+}
+
+export function editMessage(name, draft) {
+  if (!draft.trim()) throw new Error("Empty message");
+  return rpc("frappe.client.set_value", {
+    doctype: "Raven Message", name, fieldname: "text", value: messageHTML(draft, new Map()),
+  }, true);
+}
+
+export function removeMessage(name) {
+  return api("raven_message.delete_messages", { message_ids: [name] }, true);
+}
+
+export function toggleReaction(message_id, key, item) {
+  const args = { message_id, reaction: item?.reaction || key, is_custom: Boolean(item?.is_custom) };
+  if (args.is_custom) args.emoji_name = key;
+  return api("reactions.react", args, true);
 }
