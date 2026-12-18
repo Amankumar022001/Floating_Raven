@@ -69,3 +69,32 @@ test("a call ending before audio unlock does not play a delayed ringtone", async
   await Promise.resolve();
   assert.equal(sound.started, 0);
 });
+
+test("blocked audio initialization cannot prevent a call or cleanup", () => {
+  let attempts = 0;
+  const ring = callRingtone({
+    AudioContext: class {
+      constructor() { attempts++; throw new Error("audio unavailable"); }
+    },
+  });
+  ring.start();
+  ring.unlock();
+  assert.equal(attempts, 1);
+  ring.stop();
+  ring.dispose();
+});
+
+test("a second call reuses an unlocked audio context and stops on disposal", async () => {
+  const { ringtone, sound, resume } = fixture();
+  ringtone.unlock();
+  resume();
+  await Promise.resolve();
+  ringtone.start();
+  ringtone.stop();
+  ringtone.start();
+  ringtone.unlock();
+  assert.equal(sound.started, 2);
+  ringtone.dispose();
+  assert.equal(sound.stopped, 2);
+  assert.equal(sound.closed, 1);
+});

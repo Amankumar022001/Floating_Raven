@@ -366,3 +366,37 @@ test("observer methods disappearing after setup do not strand listeners", () => 
   assertDetached(f);
   assert.equal(f.rooms.size, 0);
 });
+
+test("a missing socket reports offline and leaves harmless cleanup handlers", () => {
+  const states = [];
+  const binding = bindRealtime({}, () => {}, () => {}, null, null, (s) => states.push(s));
+  binding.select(team);
+  binding.dispose();
+  assert.deepEqual(states, ["offline"]);
+});
+
+test("server disconnect recovers once on visible wake and never after disposal", async (t) => {
+  globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), { hidden: true });
+  t.after(() => { delete globalThis.window; delete globalThis.document; });
+  const reconnect = t.mock.fn();
+  const recover = t.mock.fn();
+  const f = fixture(true, undefined, recover);
+  t.after(() => f.dispose());
+  f.socket.connect = reconnect;
+  f.socket.emit("disconnect", "io server disconnect");
+  window.dispatchEvent(new Event("online"));
+  assert.equal(reconnect.mock.callCount(), 0);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("online"));
+  assert.equal(reconnect.mock.callCount(), 1);
+  f.socket.emit("connect");
+  await Promise.resolve();
+  assert.equal(recover.mock.callCount(), 1);
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(recover.mock.callCount(), 1);
+  f.dispose();
+  window.dispatchEvent(new Event("online"));
+  assert.equal(reconnect.mock.callCount(), 1);
+});

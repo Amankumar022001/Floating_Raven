@@ -109,3 +109,27 @@ class TestCallSignaling(TestCase):
 		del self.cache[calls._key(call_id)]["channel_id"]
 		self.assertEqual(calls.heartbeat(call_id), {"state": "ended"})
 		self.assert_ended_once(call_id)
+
+
+class TestCallConfiguration(TestCase):
+	def test_turn_requires_both_url_and_secret(self):
+		with patch.object(calls, "frappe") as framework:
+			framework.conf = {}
+			self.assertEqual(calls._ice_servers("a"), [])
+			framework.conf = {"raven_call_turn_url": "turn:relay.example.test"}
+			self.assertEqual(calls._ice_servers("a"), [])
+			framework.conf["raven_call_stun_url"] = "stun:relay.example.test"
+			self.assertEqual(calls._ice_servers("a"), [{"urls": "stun:relay.example.test"}])
+
+	def test_turn_credentials_are_user_bound_and_expire_in_an_hour(self):
+		with patch.object(calls, "frappe") as framework, patch.object(calls.time, "time", return_value=1000):
+			framework.conf = {
+				"raven_call_turn_url": "turn:relay.example.test",
+				"raven_call_turn_secret": "unit-test-only",
+			}
+			(first,) = calls._ice_servers("a")
+			(second,) = calls._ice_servers("b")
+			self.assertEqual(first["username"], "4600:a")
+			self.assertEqual(second["username"], "4600:b")
+			self.assertNotEqual(first["credential"], second["credential"])
+			self.assertEqual(set(first), {"urls", "username", "credential"})

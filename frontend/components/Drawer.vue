@@ -5,7 +5,7 @@ import Composer from "./Composer.vue";
 import ChatMessage from "./Message.vue";
 import VoiceCall from "./VoiceCall.vue";
 import { trackVisibleMessages } from "../services/read_tracking.mjs";
-import { messageWindow } from "../services/message_window.mjs";
+import { messageWindow, savedEditPatch } from "../services/message_window.mjs";
 import { bindRealtime } from "../services/realtime.mjs";
 import { desktopAlerts } from "../services/desktop_alerts.mjs";
 import { bindChatTab } from "../services/drag_tab.mjs";
@@ -417,14 +417,20 @@ function receiveMessage(kind, event, recovering = false) {
 	});
 }
 
-function onMessageChanged(kind, row) {
+function onMessageChanged(kind, row, saved) {
 	if (!open.value || active.value?.name !== row.channel_id) return;
+	const event = { channel_id: row.channel_id, message_id: row.name };
+	const patch = kind === "message_edited" && savedEditPatch(row, saved);
 	if (kind === "message_deleted") {
-		receiveMessage(kind, { channel_id: row.channel_id, message_id: row.name });
+		receiveMessage(kind, event);
+	} else if (patch) {
+		receiveMessage(kind, { ...event, message_details: patch });
 	} else {
 		recoverMessage(row.channel_id, row.name, kind, kind + ":" + row.name);
 	}
-	refresh().catch(() => {});
+	// Reactions only change the message. Keep the post-commit read above
+	// because Raven can publish the reaction before its transaction commits.
+	if (kind !== "message_reacted") refresh().catch(() => {});
 }
 
 async function recoverMessage(id, name, kind, key) {

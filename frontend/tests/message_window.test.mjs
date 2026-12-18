@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { messageWindow, reactionEntries } from "../services/message_window.mjs";
+import { messageWindow, reactionEntries, savedEditPatch } from "../services/message_window.mjs";
 
 const channel = "qa-general";
 const sender = "alex@example.test";
@@ -124,4 +124,38 @@ test("send acknowledgement and socket echo converge in either order", () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].content, "Edited");
   }
+});
+
+const saved = { ...message, ...edit.message_details, doctype: "Raven Message" };
+
+test("edit acknowledgement only updates text fields and preserves independent reactions", () => {
+  const rows = [{ ...message, message_reactions: snapshot }];
+  const window = messageWindow(channel);
+  const details = savedEditPatch(message, { ...saved, owner: "other", message_reactions: "{}" });
+  assert.deepEqual(Object.keys(details).sort(), ["content", "is_edited", "modified", "text"]);
+  const event = { ...reference, message_details: details };
+  assert.equal(window.receive(rows, "message_edited", event), "updated");
+  assert.equal(rows[0].text, saved.text);
+  assert.equal(rows[0].owner, sender);
+  assert.equal(rows[0].message_reactions, snapshot);
+  assert.equal(window.receive(rows, "message_edited", edit), "ignored");
+});
+
+test("missing, mismatched or partial edit acknowledgements require recovery", () => {
+  assert.equal(savedEditPatch(message, null), null);
+  for (const bad of [{ name: "other" }, { channel_id: "other" }, { doctype: "Other" },
+    { modified: "invalid" }, { text: null }, { content: undefined }, { is_edited: 0 }]) {
+    assert.equal(savedEditPatch(message, { ...saved, ...bad }), null);
+  }
+});
+
+test("late edit acknowledgement cannot replace a newer edit or resurrect a delete", () => {
+  const rows = [{ ...message, modified: "2026-12-14 10:00:02.000001" }];
+  const window = messageWindow(channel);
+  const event = { ...reference, message_details: savedEditPatch(message, saved) };
+  assert.equal(window.receive(rows, "message_edited", event), "ignored");
+  assert.equal(rows[0].text, message.text);
+  window.receive(rows, "message_deleted", reference);
+  assert.equal(window.receive(rows, "message_edited", event), "ignored");
+  assert.equal(rows.length, 0);
 });

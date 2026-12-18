@@ -186,7 +186,7 @@ async function vote() {
 			:open="open"
 			:own="own"
 			:user="user"
-			@changed="(kind, row) => emit('changed', kind, row)"
+			@changed="(kind, row, saved) => emit('changed', kind, row, saved)"
 		/>
 	</div>
 </template>

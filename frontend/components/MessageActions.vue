@@ -45,11 +45,12 @@ async function submit(kind, key, item) {
 	busy.value = true;
 	error.value = "";
 	try {
+		let saved;
 		if (kind === "message_reacted") await toggleReaction(row.name, key, item);
 		else if (kind === "message_deleted") await removeMessage(row.name);
-		else await editMessage(row.name, draft.value);
+		else saved = await editMessage(row.name, draft.value);
 		close();
-		emit("changed", kind, row);
+		emit("changed", kind, row, saved);
 	} catch {
 		error.value = "Could not update this message. Check your access and try again.";
 	} finally {

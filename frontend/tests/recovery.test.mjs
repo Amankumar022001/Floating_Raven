@@ -137,3 +137,13 @@ test("a superseding load keeps its own event journal when an old recovery comple
   assert.equal(await pending, undefined);
   assert.deepEqual(state.finish([message("a")], false).map((row) => row.name), ["a", "c"]);
 });
+
+test("moving the search window does not mark displaced messages as deleted", async () => {
+  const state = messageWindow(channel);
+  const rows = [message("a"), message("b")];
+  await state.reconcile(rows, async () => page(message("b")), current, "b", beforeMerge);
+  assert.deepEqual(rows.map((row) => row.name), ["b"]);
+  state.begin();
+  state.cancel();
+  assert.deepEqual(state.finish([message("b"), message("a")]).map((row) => row.name), ["a", "b"]);
+});

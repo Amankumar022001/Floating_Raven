@@ -1,6 +1,18 @@
 const id = (value) => typeof value === "string" && value.trim().length > 0;
 const record = (value) => value && typeof value === "object" && !Array.isArray(value);
 
+// Frappe returns a field-filtered document. Only merge the fields changed by
+// this text edit. Incomplete responses must use the normal batch recovery.
+export function savedEditPatch(row, saved) {
+  if (!record(saved) || saved.doctype !== "Raven Message" ||
+      saved.name !== row.name || saved.channel_id !== row.channel_id ||
+      !id(saved.text) || typeof saved.content !== "string" ||
+      !id(saved.modified) || !Number.isFinite(Date.parse(saved.modified)) ||
+      ![1, true].includes(saved.is_edited)) return null;
+  const { text, content, modified, is_edited } = saved;
+  return { text, content, modified, is_edited };
+}
+
 export function reactionEntries(raw) {
   try {
     const data = typeof raw === "string" ? JSON.parse(raw) : raw;

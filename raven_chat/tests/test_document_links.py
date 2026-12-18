@@ -175,3 +175,22 @@ class TestDocumentLinks(TestCase):
 			self.message.json = {links.KEY: "damaged"}
 			self.assertEqual(links.resolve("msg"), {})
 		self.target.has_permission.assert_not_called()
+
+	def test_retry_after_permission_revocation_never_reaches_native_idempotency_lookup(self):
+		with patch("raven.api.raven_message.send_message_with_attachments") as send:
+			args = {"client_id": "retry", "link_doctype": "Note", "link_document": self.target.name}
+			links.send("room", **args)
+			self.target.has_permission.return_value = False
+			with self.assertRaises(frappe.PermissionError):
+				links.send("room", **args)
+			send.assert_called_once()
+
+	def test_access_change_is_private_and_contains_no_document_details(self):
+		links.refresh_access(SimpleNamespace(user="peer", everyone=False))
+		self.framework.publish_realtime.assert_called_once_with(
+			"raven_chat:access_changed", {}, user="peer", after_commit=True
+		)
+		self.framework.publish_realtime.reset_mock()
+		links.refresh_access(SimpleNamespace(user="peer", everyone=True))
+		links.refresh_access(SimpleNamespace(user=None, everyone=False))
+		self.framework.publish_realtime.assert_not_called()
