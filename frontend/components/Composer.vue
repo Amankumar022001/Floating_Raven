@@ -20,7 +20,8 @@ const captionHasId = computed(() =>
 );
 const dialog = ref();
 const busy = toRef(props.draft, "busy");
-const error = ref("");
+const unconfirmed = "Delivery unconfirmed. Check the conversation before retrying.";
+const error = toRef(props.draft, "error", "");
 const query = ref("");
 const doctype = ref(null);
 const record = ref(null);
@@ -70,7 +71,8 @@ defineExpose({ focus });
 
 function edit(text) {
 	// Disabling the textarea on send can repeat the last input as a change event.
-	if (text === props.draft.text) return;
+	if (busy.value || text === props.draft.text) return;
+	error.value = "";
 	props.draft.text = text;
 	props.draft.key = undefined;
 }
@@ -221,6 +223,8 @@ async function send(protectedLink = false) {
 			content: text ? messageHTML(text, users) : "",
 			...draft.record,
 		};
+		// Keep the original draft and retry ID until Raven acknowledges the send.
+		if (!draft.record && !draft.files.length) draft.pendingText = text;
 		const sent = protectedLink
 			? await rpc("raven_chat.access.send_protected", payload, true)
 			: await rpc(
@@ -234,14 +238,21 @@ async function send(protectedLink = false) {
 			dialog.value?.showModal();
 			return;
 		}
+		if (!Array.isArray(sent) || !sent.length || sent.some((row) => !row?.name)) {
+			error.value = unconfirmed;
+			return;
+		}
 		draft.text = "";
 		draft.files = [];
 		removeRecord();
 		tool.value = "";
 		emit("sent", channelId, sent);
-	} catch {
-		error.value = "Could not send the message. Your draft is still here.";
+	} catch (reason) {
+		error.value = reason?.name === "TimeoutError" || reason instanceof TypeError
+			? unconfirmed
+			: "Could not send the message. Your draft is still here.";
 	} finally {
+		draft.pendingText = "";
 		busy.value = false;
 	}
 }
@@ -369,7 +380,7 @@ async function send(protectedLink = false) {
 		<ErrorMessage v-if="error" :message="error" role="status" />
 		<Textarea
 			ref="field"
-			:model-value="draft.text"
+			:model-value="draft.pendingText ? '' : draft.text"
 			aria-label="Message"
 			placeholder="Write a message"
 			:rows="2"

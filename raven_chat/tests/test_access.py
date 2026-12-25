@@ -14,12 +14,14 @@ class TestAccess(TestCase):
 		self.framework.PermissionError = frappe.PermissionError
 		self.framework.throw.side_effect = frappe.PermissionError
 		self.enterContext(patch.object(access, "_", str))
-		self.enterContext(patch.object(access.links, "_require"))
 		self.enterContext(patch.object(access.links, "frappe", self.framework))
 		self.enterContext(patch.object(access.links, "_", str))
 		self.members = self.enterContext(patch.object(access, "_members", return_value={"sender", "peer"}))
 		self.doc = SimpleNamespace(doctype="Note", name="private", creation="today", has_permission=Mock())
 		self.doc.has_permission.side_effect = lambda right, user=None: user != "peer"
+		self.framework.get_meta.return_value = SimpleNamespace(
+			name="Note", istable=False, is_virtual=False, issingle=False
+		)
 		self.framework.get_doc.return_value = self.doc
 		self.framework.as_json.side_effect = repr
 		self.framework.share.get_share_name.return_value = None
@@ -34,6 +36,17 @@ class TestAccess(TestCase):
 			self.doc.has_permission.return_value = True
 			access.send_checked("room", "Note", "private", "retry")
 			send.assert_called_once()
+
+	def test_audience_reuses_document_only_within_one_authorized_request(self):
+		result = access.audience("room", "Note", "private")
+		self.assertEqual(result["blocked"], ["peer"])
+		self.framework.get_doc.assert_called_once_with("Note", "private")
+
+		self.doc.has_permission.side_effect = lambda right, user=None: False
+		with self.assertRaises(frappe.PermissionError):
+			access.audience("room", "Note", "private")
+		self.assertEqual(self.framework.get_doc.call_count, 2)
+		self.members.assert_called_once_with("room")
 
 	def test_unknown_large_channel_requires_confirmation(self):
 		self.members.return_value = {"sender"} | {str(i) for i in range(101)}

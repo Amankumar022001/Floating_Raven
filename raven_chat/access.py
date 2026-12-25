@@ -69,9 +69,8 @@ def _active_accounts(owner, requester):
 
 @frappe.whitelist(methods=["POST"])
 def audience(channel_id: str, link_doctype: str, link_document: str):
-	links._require(link_doctype, link_document)
+	doc = links._require(link_doctype, link_document)
 	recipients = _members(channel_id) - {frappe.session.user}
-	doc = frappe.get_doc(link_doctype, link_document)
 	# Bound permission work on large channels. Unchecked readers require a protected send.
 	if len(recipients) > 100:
 		return {"total": len(recipients), "unknown": True, "can_share": doc.has_permission("share")}

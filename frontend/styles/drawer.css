@@ -242,6 +242,10 @@
 	align-self: flex-end;
 	background: var(--surface-blue-1, #e7edff);
 }
+.rdc-pending small {
+	display: block;
+	text-align: end;
+}
 .rdc-mention {
 	font-weight: 650;
 }

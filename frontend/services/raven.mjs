@@ -4,34 +4,58 @@ const batchSends = new Set([
   "raven_chat.access.send_protected",
 ]);
 
-export const rpc = async (method, args = {}, write = false) => {
-  const url = "/api/method/" + method;
-  const options = write
-    ? {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Frappe-CSRF-Token": frappe.csrf_token,
-        },
-        body: JSON.stringify(args),
-      }
-    : {};
-  const canRetry = write && batchSends.has(method) && typeof args?.client_id === "string" && args.client_id.trim();
-  let response = await fetch(write ? url : url + "?" + new URLSearchParams(args), options);
+const readTimeout = 15_000;
+const writeTimeout = 30_000;
+const uploadTimeout = 120_000;
 
-  // A deadlock rolls back the request. Reuse the serialized Raven batch in a
-  // fresh transaction so access is checked again. Never replay an ambiguous failure.
-  if (!response.ok && canRetry) {
-    for (const base of [100, 200, 400, 800, 1000]) {
-      if (response.status !== 500 && response.status !== 508) break;
-      const failure = await response.json().catch(() => null);
-      if (failure?.exc_type !== "QueryDeadlockError") break;
-      await new Promise((resolve) => setTimeout(resolve, base * (1 + 2 * Math.random())));
-      response = await fetch(url, options);
+async function request(method, options, timeout, { signal, retryBatch = false, query } = {}) {
+  const url = "/api/method/" + method + (query ? "?" + new URLSearchParams(query) : "");
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) throw signal.reason;
+  signal?.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException("Request timed out", "TimeoutError"));
+  }, timeout);
+
+  try {
+    const init = { ...options, signal: controller.signal };
+    let response = await fetch(url, init);
+    // Only a confirmed deadlock guarantees rollback. Never replay a timeout.
+    if (retryBatch && !response.ok) {
+      for (const base of [100, 200, 400, 800, 1000]) {
+        if (response.status !== 500 && response.status !== 508) break;
+        const failure = await response.json().catch(() => null);
+        if (failure?.exc_type !== "QueryDeadlockError") break;
+        await new Promise((resolve) => setTimeout(resolve, base * (1 + 2 * Math.random())));
+        controller.signal.throwIfAborted();
+        response = await fetch(url, init);
+      }
     }
+    if (!response.ok) throw Object.assign(new Error(method), { status: response.status });
+    return (await response.json()).message;
+  } catch (error) {
+    // Aborting a partially read response can surface a generic AbortError.
+    throw controller.signal.reason ?? error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
   }
-  if (!response.ok) throw Object.assign(new Error(method), { status: response.status });
-  return (await response.json()).message;
+}
+
+export const rpc = async (method, args = {}, write = false, signal) => {
+  if (!write) return request(method, {}, readTimeout, { signal, query: args });
+  return request(method, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Frappe-CSRF-Token": frappe.csrf_token,
+    },
+    body: JSON.stringify(args),
+  }, writeTimeout, {
+    signal,
+    retryBatch: batchSends.has(method) && typeof args?.client_id === "string" && args.client_id.trim(),
+  });
 };
 
 export const api = (method, args, write) =>
@@ -146,13 +170,11 @@ export async function uploadAttachment(file) {
   const body = new FormData();
   body.append("file", file);
   body.append("is_private", "1");
-  const response = await fetch("/api/method/upload_file", {
+  const message = await request("upload_file", {
     method: "POST",
     headers: { "X-Frappe-CSRF-Token": frappe.csrf_token },
     body,
-  });
-  if (!response.ok) throw new Error("upload_file");
-  const { message } = await response.json();
+  }, uploadTimeout);
   return { file_url: message.file_url, file_size: message.file_size };
 }
 

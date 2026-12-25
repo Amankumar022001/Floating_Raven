@@ -98,7 +98,9 @@ test("read requests encode the whole query and do not send write credentials", a
   const parsed = new URL(url, "https://example.test");
   assert.equal(parsed.pathname, "/api/method/raven.api.search");
   assert.deepEqual([...parsed.searchParams], [["query", query]]);
-  assert.deepEqual(options, {});
+  const { signal, ...request } = options;
+  assert.ok(signal instanceof AbortSignal);
+  assert.deepEqual(request, {});
   await api("list");
   assert.equal(fetch.mock.callCount(), 2);
 });

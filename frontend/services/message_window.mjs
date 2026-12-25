@@ -39,6 +39,14 @@ function validDetails(message, channel, name) {
   return !message.message_reactions || Boolean(reactionEntries(message.message_reactions));
 }
 
+// The socket may echo a send before the HTTP response. Only the server row
+// belongs in history. Never deduplicate real rows by batch or message text.
+export function pendingText(draft, rows, channel, owner) {
+  if (!draft?.pendingText || !draft.key) return "";
+  return rows.some((row) => row.channel_id === channel && row.owner === owner &&
+    row.message_batch_id === draft.key) ? "" : draft.pendingText;
+}
+
 // One instance per displayed conversation. A send response and its socket echo
 // share a Raven name. Each attachment in the same client batch has its own name.
 export function messageWindow(channel) {

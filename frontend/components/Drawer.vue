@@ -6,7 +6,7 @@ import Composer from "./Composer.vue";
 import ChatMessage from "./Message.vue";
 import VoiceCall from "./VoiceCall.vue";
 import { trackVisibleMessages } from "../services/read_tracking.mjs";
-import { messageWindow, savedEditPatch } from "../services/message_window.mjs";
+import { messageWindow, pendingText, savedEditPatch } from "../services/message_window.mjs";
 import { bindRealtime } from "../services/realtime.mjs";
 import { desktopAlerts } from "../services/desktop_alerts.mjs";
 import { bindChatTab } from "../services/drag_tab.mjs";
@@ -79,6 +79,14 @@ const searchLabel = computed(() =>
 );
 const badge = computed(() => Object.values(unread.value).reduce((sum, value) => sum + value, 0));
 const draft = computed(() => drafts.get(active.value?.name));
+const sending = computed(() =>
+	historyReady.value && !jumpTarget.value
+		? pendingText(draft.value, messages.value, active.value?.name, user)
+		: ""
+);
+watch(sending, (text) => {
+	if (text && stream.value) stream.value.scrollTop = stream.value.scrollHeight;
+}, { flush: "post" });
 const header = computed(() =>
 	active.value && historyReady.value ? title(active.value) : choosing.value ? "New chat" : "Raven"
 );
@@ -916,9 +924,13 @@ onBeforeUnmount(() => {
 							:class="{ 'rdc-search-target': message.name === jumpTarget }"
 							:user="user"
 						/>
+						<div v-if="sending" class="rdc-message rdc-mine rdc-pending">
+							<span>{{ sending }}</span>
+							<small class="rdc-hint" role="status">Sending...</small>
+						</div>
 					</div>
 				</template>
-				<p v-if="status" class="rdc-status" role="status">{{ status }}</p>
+				<p v-if="status && !(sending && status === 'No messages yet.')" class="rdc-status" role="status">{{ status }}</p>
 				<Composer
 					v-if="active && historyReady && draft"
 					:key="active.name"

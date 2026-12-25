@@ -67,6 +67,7 @@ Run `bench start` on a new development bench. On a managed bench, use its normal
 Press **Alt+R** or click the Raven tab. Drag the tab to either side of Desk. The browser remembers its position.
 
 - Switch between **Messages** and **Channels**, filter unread conversations or search message text. Select a result to open it in context.
+- A text message appears with **Sending...** while you wait for Raven. Messages with files or documents wait for server confirmation. If delivery is uncertain, check the conversation before retrying. An unchanged draft keeps the same batch ID for retries.
 - Attach files, link documents, mention people, format text or create a poll.
 - Edit your own messages with the pencil icon. Use native Raven for rich text the drawer can?t preserve, including mentions. Deleting a message requires confirmation. You can?t delete a thread starter from the drawer.
 - Choose a reaction with the smile icon. Click an existing reaction to add or remove yours. Hover over the count to see who reacted.
@@ -171,7 +172,8 @@ bench build --app raven_chat
 | --- | --- |
 | Missing tab | Run `bench --site chat.localhost list-apps`. Confirm both apps and an enabled Raven profile. |
 | Drawer won?t open | Check the launcher, Island JavaScript and CSS requests. Confirm the build succeeded and reload Desk. |
-| Send failed | The drawer retries confirmed database deadlocks up to five times with the same batch ID. Retry an unchanged draft to avoid duplicates. Editing it starts a new send. |
+| Request timed out | The drawer waits up to 15 seconds for a GET request, 30 seconds for a POST and two minutes per file upload. A timeout stops the browser from waiting. The server may still finish the request. |
+| Send failed | The drawer retries confirmed database deadlocks up to five times with the same batch ID. It never resends a timed-out message automatically. Editing a draft starts a new send. |
 | Messages appear only after refresh | Check channel membership, the authenticated Socket.IO connection and WebSocket forwarding. |
 | Preview denied | Check permissions for both the message and document. For encrypted links, verify the original site key. |
 | Call won?t connect | Check the two-person direct message, microphone permissions, HTTPS, realtime connection and TURN service. |

@@ -23,7 +23,7 @@ class TestReferences(TestCase):
 			self.enterContext(patch.object(module, "frappe", self.framework))
 			self.enterContext(patch.object(module, "_", str))
 		self.enterContext(patch("frappe.utils.password.get_encryption_key", return_value=Fernet.generate_key()))
-		self.readable = self.enterContext(patch.object(links, "_readable", return_value=True))
+		self.readable = self.enterContext(patch.object(links, "_readable_doc", return_value=True))
 		self.source = Row(
 			name="source", channel_id="source-room", owner="sender", message_batch_id=None,
 			file=None, is_reply=False, link_doctype="Note", link_document="ref-44", json="{}",

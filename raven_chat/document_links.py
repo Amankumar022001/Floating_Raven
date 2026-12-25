@@ -32,23 +32,29 @@ def _identifier(value):
 	return isinstance(value, str) and 0 < len(value) <= 140 and value.strip() == value and "\0" not in value
 
 
-def _readable(doctype, name):
+def _readable_doc(doctype, name):
 	if not _identifier(doctype) or not _identifier(name):
-		return False
+		return None
 	if not frappe.db.exists("DocType", doctype):
-		return False
+		return None
 	meta = frappe.get_meta(doctype)
 	if meta.istable or meta.is_virtual or meta.issingle or meta.name != doctype:
-		return False
+		return None
 	if not frappe.db.exists(doctype, name):
-		return False
+		return None
 	doc = frappe.get_doc(doctype, name)
-	return str(doc.name) == name and doc.has_permission("read")
+	return doc if str(doc.name) == name and doc.has_permission("read") else None
+
+
+def _readable(doctype, name):
+	return bool(_readable_doc(doctype, name))
 
 
 def _require(doctype, name):
-	if not _readable(doctype, str(name) if type(name) is int else name):
+	doc = _readable_doc(doctype, str(name) if type(name) is int else name)
+	if not doc:
 		frappe.throw(_("Cannot share or open this document."), frappe.PermissionError)
+	return doc
 
 
 @frappe.whitelist(methods=["POST"])

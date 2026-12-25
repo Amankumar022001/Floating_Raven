@@ -70,11 +70,14 @@ function sendFixture(t, responses) {
   globalThis.frappe = { csrf_token: "test" };
   t.after(() => { delete globalThis.frappe; });
   t.mock.method(globalThis, "setTimeout", (fn, delay) => {
+    if (delay >= 15_000) return;
     delays.push(delay);
     queueMicrotask(fn);
   });
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    attempts.push([url, structuredClone(options)]);
+    const { signal, ...request } = options;
+    assert.equal(signal.aborted, false);
+    attempts.push([url, structuredClone(request)]);
     return responses.shift()();
   });
   return { attempts, delays };

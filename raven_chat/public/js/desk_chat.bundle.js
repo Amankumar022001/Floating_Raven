@@ -9,13 +9,19 @@ $(document).on("app_ready", async () => {
 	)
 		return;
 
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), 15_000);
 	try {
-		const response = await fetch("/api/method/raven.api.raven_users.get_current_raven_user");
+		const response = await fetch("/api/method/raven.api.raven_users.get_current_raven_user", {
+			signal: controller.signal,
+		});
 		if (!response.ok) return;
 		const { message: profile } = await response.json();
 		if (Number(profile?.enabled) !== 1 || document.querySelector("#raven-desk-chat")) return;
 	} catch {
 		return;
+	} finally {
+		clearTimeout(timer);
 	}
 
 	const host = document.createElement("div");
