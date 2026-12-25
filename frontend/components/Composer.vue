@@ -14,6 +14,11 @@ const emit = defineEmits(["sent"]);
 const field = ref();
 const files = ref();
 const tool = ref("");
+const warning = ref(null);
+const captionHasId = computed(() =>
+	props.draft.text.toLowerCase().includes(String(props.draft.record?.link_document).toLowerCase())
+);
+const dialog = ref();
 const busy = toRef(props.draft, "busy");
 const error = ref("");
 const query = ref("");
@@ -30,7 +35,7 @@ const toolbar = [
 	{ key: "mention", label: "Mention someone", icon: "lucide-at-sign" },
 	{ key: "emoji", label: "Add emoji", icon: "lucide-smile-plus" },
 	{ key: "poll", label: "Create poll", icon: "lucide-chart-column" },
-	{ key: "record", label: "Link an ERP record", icon: "lucide-file-text" },
+	{ key: "record", label: "Link a document", icon: "lucide-file-text" },
 ];
 const formats = [
 	["Bold", "**"],
@@ -64,6 +69,8 @@ function onDraftKey(event) {
 defineExpose({ focus });
 
 function edit(text) {
+	// Disabling the textarea on send can repeat the last input as a change event.
+	if (text === props.draft.text) return;
 	props.draft.text = text;
 	props.draft.key = undefined;
 }
@@ -75,7 +82,7 @@ async function insert(value, suffix = "") {
 	const selected = suffix ? input.value.slice(start, end) : "";
 	const text = input.value.slice(0, start) + value + selected + suffix + input.value.slice(end);
 	if (text.length > 8000) {
-		error.value = "The message is too long.";
+		error.value = "Messages can contain up to 8,000 characters.";
 		return;
 	}
 	edit(text);
@@ -123,12 +130,12 @@ async function linkRecord() {
 			fieldname: "name",
 			filters: name,
 		});
-		if (match?.name !== name) throw new Error("Record unavailable");
+		if (match?.name !== name) throw new Error("Document unavailable");
 		props.draft.record = { link_doctype: type, link_document: name };
 		props.draft.key = undefined;
 		tool.value = "";
 	} catch {
-		error.value = "Could not read this record. Check your access and try again.";
+		error.value = "Could not open this document. Check your access and try again.";
 	} finally {
 		busy.value = false;
 		await nextTick();
@@ -175,7 +182,14 @@ async function postPoll() {
 	}
 }
 
-async function send() {
+function manageAccess() {
+	dialog.value.close();
+	const { link_doctype, link_document } = props.draft.record;
+	frappe.set_route("Form", link_doctype, link_document);
+	frappe.show_alert({ message: "Select Share to manage document access.", indicator: "blue" });
+}
+
+async function send(protectedLink = false) {
 	const { draft, channelId } = props;
 	const text = draft.text.trim();
 	if (busy.value || (!text && !draft.files.length && !draft.record)) return;
@@ -185,21 +199,41 @@ async function send() {
 		byte.toString(16).padStart(2, "0")
 	).join("");
 	try {
+		if (draft.record && draft.files.length && !protectedLink) {
+			const audience = await rpc("raven_chat.access.audience", {
+				channel_id: channelId, ...draft.record,
+			}, true);
+			if (audience.unknown || audience.blocked.length) {
+				warning.value = audience;
+				await nextTick();
+				dialog.value?.showModal();
+				return;
+			}
+		}
+		if (protectedLink && (!draft.record || draft.files.length)) return;
 		for (const file of draft.files) file.uploaded ||= await uploadAttachment(file.file);
 		const users = new Map(
 			props.people.filter((person) => person.enabled).map((person) => [person.name, person])
 		);
-		const sent = await api(
-			"raven_message.send_message_with_attachments",
-			{
-				channel_id: channelId,
-				client_id: draft.key,
-				content: text ? messageHTML(text, users) : "",
-				files: draft.files.map((file) => file.uploaded),
-				...draft.record,
-			},
-			true
-		);
+		const payload = {
+			channel_id: channelId,
+			client_id: draft.key,
+			content: text ? messageHTML(text, users) : "",
+			...draft.record,
+		};
+		const sent = protectedLink
+			? await rpc("raven_chat.access.send_protected", payload, true)
+			: await rpc(
+				draft.record ? "raven_chat.access.send_checked" : "raven.api.raven_message.send_message_with_attachments",
+				{ ...payload, files: draft.files.map((file) => file.uploaded) },
+				true
+			);
+		if (sent?.warning) {
+			warning.value = sent.warning;
+			await nextTick();
+			dialog.value?.showModal();
+			return;
+		}
 		draft.text = "";
 		draft.files = [];
 		removeRecord();
@@ -214,7 +248,30 @@ async function send() {
 </script>
 
 <template>
-	<form class="rdc-composer" @submit.prevent="send">
+	<dialog ref="dialog" class="rdc-access-dialog" aria-label="Document access" @keydown.esc.stop @close="warning = null">
+		<template v-if="warning && draft.record">
+			<strong>Document access restricted</strong>
+			<p>{{ draft.record.link_doctype }} &middot; {{ draft.record.link_document }}</p>
+			<p v-if="warning.unknown">This channel has too many readers to check individually. You can send a protected link.</p>
+			<template v-else>
+				<p v-if="warning.total === 1">{{ warning.blocked[0] }} can't read this document.</p>
+				<template v-else>
+					<p>{{ warning.total - warning.blocked.length }} of {{ warning.total }} other members can read this document.</p>
+					<p>Without access: {{ warning.blocked.join(", ") }}</p>
+				</template>
+			</template>
+			<p>Sending a link won't grant access. Everyone in the conversation can read your caption.</p>
+			<p v-if="draft.files.length">Remove the attachments before sending a protected link.</p>
+			<p v-else-if="captionHasId">Remove the document ID from your caption first.</p>
+			<div class="rdc-access-actions">
+				<Button autofocus @click="dialog.close()">Cancel</Button>
+				<Button v-if="warning.can_share" @click="manageAccess">Manage Access</Button>
+				<Button variant="solid" :disabled="!!draft.files.length || captionHasId"
+					@click="dialog.close(); send(true)">Send Anyway</Button>
+			</div>
+		</template>
+	</dialog>
+	<form class="rdc-composer" @submit.prevent="send(false)">
 		<div v-if="draft.files.length || draft.record" class="rdc-staged">
 			<Button
 				v-for="(file, index) in draft.files"
@@ -278,12 +335,12 @@ async function send() {
 						v-if="doctype"
 						:key="doctype"
 						v-model="record"
-						label="Record"
+						label="Document"
 						:doctype="doctype"
 					/>
 				</div>
 				<Button :disabled="!record" :loading="busy" @click="linkRecord"
-					>Link record</Button
+					>Link document</Button
 				>
 			</template>
 			<template v-else-if="tool === 'poll'">

@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { drawerConversationFilter, drawerConversations, matchPreview } from "../services/raven.mjs";
+import { drawerConversationFilter, drawerConversations, isAccessDenied, matchPreview, rpc } from "../services/raven.mjs";
+
+test("history RPC distinguishes permission denial from transient errors", async (t) => {
+  for (const status of [401, 403, 500]) {
+    const fetch = t.mock.method(globalThis, "fetch", async () => ({ ok: false, status }));
+    await assert.rejects(rpc("raven.api.chat_stream.get_messages"), (error) => {
+      assert.equal(error.status, status);
+      assert.equal(isAccessDenied(error), status !== 500);
+      return true;
+    });
+    fetch.mock.restore();
+  }
+  assert.equal(isAccessDenied(new Error("offline")), false);
+});
 
 test("lists joined channels and direct messages with their own unread counts", () => {
   const dm = { name: "dm", is_direct_message: 1, member_id: "dm-membership" };
@@ -46,4 +59,76 @@ test("message previews include the literal match and nearby text", () => {
   assert.deepEqual(preview, { before: "Earlier He said ", match: "HY", after: " in the chat." });
   assert.equal(matchPreview("Hello [a.b] world", "[a.b]").match, "[a.b]");
   assert.equal(matchPreview("a".repeat(170) + "hy", "hy").before, "…" + "a".repeat(38));
+});
+
+const sendRoute = "raven.api.raven_message.send_message_with_attachments";
+const deadlock = (status = 500) => Response.json({ exc_type: "QueryDeadlockError" }, { status });
+
+function sendFixture(t, responses) {
+  const attempts = [];
+  const delays = [];
+  globalThis.frappe = { csrf_token: "test" };
+  t.after(() => { delete globalThis.frappe; });
+  t.mock.method(globalThis, "setTimeout", (fn, delay) => {
+    delays.push(delay);
+    queueMicrotask(fn);
+  });
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    attempts.push([url, structuredClone(options)]);
+    return responses.shift()();
+  });
+  return { attempts, delays };
+}
+
+for (const method of [sendRoute, "raven_chat.access.send_checked", "raven_chat.access.send_protected"]) {
+  test(method + " retries a rolled-back deadlock with the original batch", async (t) => {
+    const args = { client_id: "batch", channel_id: "room", content: "Hi" };
+    const { attempts, delays } = sendFixture(t, [
+      () => { args.content = "changed"; args.client_id = ""; return deadlock(); },
+      () => deadlock(508),
+      () => Response.json({ message: [{ name: "sent" }] }),
+    ]);
+    assert.deepEqual(await rpc(method, args, true), [{ name: "sent" }]);
+    assert.equal(attempts.length, 3);
+    assert.equal(JSON.parse(attempts[0][1].body).content, "Hi");
+    assert.deepEqual(attempts[1], attempts[0]);
+    assert.deepEqual(attempts[2], attempts[0]);
+    assert.equal(delays.length, 2);
+    assert.ok(delays.every((delay) => delay > 0));
+  });
+}
+
+test("a retry respects a fresh access denial or audience warning", async (t) => {
+  const warning = { warning: { blocked: ["other"] } };
+  const { attempts } = sendFixture(t, [
+    () => deadlock(), () => Response.json({}, { status: 403 }),
+    () => deadlock(), () => Response.json({ message: warning }),
+  ]);
+  await assert.rejects(rpc(sendRoute, { client_id: "one" }, true), { status: 403 });
+  assert.deepEqual(await rpc("raven_chat.access.send_checked", { client_id: "two" }, true), warning);
+  assert.equal(attempts.length, 4);
+});
+
+test("other writes, missing IDs, non-deadlock failures and ambiguous results are never retried", async (t) => {
+  const cases = [
+    ["raven.api.raven_poll.create_poll", "id", () => deadlock()],
+    ["raven.api.raven_message.delete_messages", "id", () => deadlock()],
+    [sendRoute, "", () => deadlock()],
+    [sendRoute, "id", () => Response.json({ exc_type: "PermissionError" }, { status: 500 })],
+    [sendRoute, "id", () => new Response("Unavailable", { status: 500 })],
+    [sendRoute, "id", () => deadlock(403)],
+    [sendRoute, "id", () => { throw new TypeError("Response lost"); }],
+  ];
+  const { attempts, delays } = sendFixture(t, cases.map(([, , response]) => response));
+  for (const [method, client_id] of cases) await assert.rejects(rpc(method, { client_id }, true));
+  assert.equal(attempts.length, cases.length);
+  assert.equal(delays.length, 0);
+});
+
+test("persistent send contention stops after five bounded waits and surfaces the failure", async (t) => {
+  const { attempts, delays } = sendFixture(t, Array.from({ length: 6 }, () => () => deadlock()));
+  await assert.rejects(rpc(sendRoute, { client_id: "batch" }, true), { status: 500 });
+  assert.equal(attempts.length, 6);
+  assert.equal(delays.length, 5);
+  assert.ok(delays.reduce((a, b) => a + b) <= 8000);
 });

@@ -6,6 +6,8 @@ from pypika import CustomFunction, Order
 from raven.api.raven_channel import get_channel_list
 from raven.api.raven_message import get_unread_count_for_channels
 
+from raven_chat.document_links import _readable
+
 PAGE_SIZE = 20
 LOCATE = CustomFunction("LOCATE", ["needle", "text"])
 LOWER = CustomFunction("LOWER", ["text"])
@@ -28,7 +30,8 @@ def messages(
 	message = frappe.qb.DocType("Raven Message")
 	search = (
 		frappe.qb.from_(message)
-		.select(message.name, message.channel_id, message.owner, message.creation, message.content)
+		.select(message.name, message.channel_id, message.owner, message.creation, message.content,
+			message.link_doctype, message.link_document)
 		.where(message.channel_id.isin(sorted(channels)))
 		.where(message.message_type == "Text")
 		.where(LOCATE(LOWER(term), LOWER(message.content)) > 0)
@@ -48,4 +51,17 @@ def messages(
 		if len(matches) > PAGE_SIZE
 		else None
 	)
-	return {"messages": page, "next": cursor}
+	# Page on scanned rows so a page of restricted hits cannot stall pagination.
+	# Never serialize link metadata. Reuse decisions only within this request.
+	access = {}
+	visible = []
+	for hit in page:
+		target = hit.link_doctype, hit.link_document
+		del hit.link_doctype, hit.link_document
+		if any(target):
+			if target not in access:
+				access[target] = _readable(*target)
+			if not access[target]:
+				continue
+		visible.append(hit)
+	return {"messages": visible, "next": cursor}

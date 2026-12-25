@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { Alert, Avatar, Badge, Button, ItemListRow, TextInput } from "frappe-ui";
+import AccessRequests from "./AccessRequests.vue";
 import Composer from "./Composer.vue";
 import ChatMessage from "./Message.vue";
 import VoiceCall from "./VoiceCall.vue";
@@ -16,6 +17,7 @@ import {
 	drawerConversationFilter,
 	drawerConversations,
 	excerpt,
+	isAccessDenied,
 	matchPreview,
 } from "../services/raven.mjs";
 
@@ -50,6 +52,9 @@ const channels = ref([]);
 const directory = ref([]);
 const unread = ref({});
 const messages = ref([]);
+const historyReady = ref(false);
+const listReady = ref(false);
+const removedChannels = new Set();
 const jumpTarget = ref(null);
 const drafts = reactive(new Map());
 const openingConversation = ref(false);
@@ -69,10 +74,13 @@ const title = (channel) =>
 		: channel?.channel_name || "Channel";
 const byId = (id) => channels.value.find((channel) => channel.name === id);
 const visible = () => open.value && !document.hidden;
+const searchLabel = computed(() =>
+	choosing.value ? "Search by name or email" : "Search conversations and messages"
+);
 const badge = computed(() => Object.values(unread.value).reduce((sum, value) => sum + value, 0));
 const draft = computed(() => drafts.get(active.value?.name));
 const header = computed(() =>
-	active.value ? title(active.value) : choosing.value ? "New chat" : "Raven"
+	active.value && historyReady.value ? title(active.value) : choosing.value ? "New chat" : "Raven"
 );
 const channelCount = computed(() =>
 	channels.value.reduce(
@@ -88,7 +96,7 @@ const rows = computed(() => {
 	const text = query.value.trim().toLowerCase();
 	const matches = (values) => values.some((value) => value?.toLowerCase().includes(text));
 	const peers = new Set(channels.value.map((channel) => channel.peer_user_id));
-	const conversations = choosing.value
+	const conversations = choosing.value || !listReady.value
 		? []
 		: conversationFilter.value.channels
 				.filter((channel) =>
@@ -137,9 +145,9 @@ const emptyList = computed(() => {
 	if (choosing.value)
 		return query.value ? "No matching coworkers." : "No coworkers available in Raven.";
 	if (unreadOnly.value)
-		return query.value ? "No matching unread conversations." : "You're all caught up.";
+		return query.value ? "No matching unread conversations." : "No unread conversations.";
 	if (listMode.value === "channels")
-		return query.value ? "No matching channels." : "No joined Raven channels.";
+		return query.value ? "No matching channels." : "You haven't joined any channels.";
 	return query.value
 		? "No matching people or conversations."
 		: "Select New chat to start a conversation.";
@@ -151,12 +159,13 @@ const messageQuery = computed(() => {
 });
 const { searchHits, searchCursor, searchState, nextPage } = useMessageSearch(
 	messageQuery,
-	unreadOnly
+	unreadOnly,
+	accessRevision
 );
 const searchRows = computed(() =>
 	searchHits.value.flatMap((hit) => {
 		const channel = byId(hit.channel_id);
-		if (!channel) return [];
+		if (!listReady.value || !channel) return [];
 		const author = directory.value.find((person) => person.name === hit.owner);
 		return [
 			{
@@ -181,8 +190,17 @@ async function refresh() {
 	const focused = root.value?.getRootNode().activeElement;
 	const key = list.value?.contains(focused) ? focused.dataset.rowKey : undefined;
 	const next = drawerConversations(results, counts);
+	const joined = new Set(next.channels.map((channel) => channel.name));
+	const previous = channels.value;
 	channels.value = next.channels;
+	listReady.value = open.value;
 	if (countVersion === countsRequest) unread.value = next.unread;
+	for (const id of joined) removedChannels.delete(id);
+	// A disconnect can hide the membership event. An empty unread count
+	// alone is not evidence of removal, only the full channel list is.
+	for (const channel of previous) {
+		if (!joined.has(channel.name)) removeMembership(channel.name, true);
+	}
 	if (key) {
 		await nextTick();
 		if (!open.value || active.value) return;
@@ -218,7 +236,6 @@ async function show() {
 	open.value = true;
 	await nextTick();
 	if (active.value) {
-		if (!jumpTarget.value) composer.value?.focus();
 		loadMessages(active.value.name);
 		if (!directory.value.length) fetchPeople().catch(() => {});
 		return;
@@ -228,8 +245,17 @@ async function show() {
 	try {
 		await Promise.all([refresh(), fetchPeople()]);
 	} catch {
-		status.value = "Could not load chats. Close and reopen to retry.";
+		status.value = "Could not load chats. Reopen the drawer to try again.";
 	}
+}
+
+function nearBottom(box) {
+	return box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+}
+
+function resumeReadTracking(box, id, lastVisit) {
+	if (readTracker) readTracker.resume(lastVisit);
+	else readTracker = trackVisibleMessages(box, id, lastVisit, api, queueRefresh);
 }
 
 function stopTracking() {
@@ -237,11 +263,46 @@ function stopTracking() {
 	readTracker = undefined;
 }
 
-function close(restoreFocus = true) {
-	open.value = false;
+function clearHistory() {
+	latestLoad++;
+	viewRevision++;
+	clearTimeout(loadTimer);
+	recoveringEvents.clear();
 	currentWindow?.cancel();
 	stopTracking();
-	viewRevision++;
+	messages.value = [];
+	historyReady.value = false;
+}
+
+function removeMembership(id, fromList = false) {
+	// Ignore list and unread responses launched before the revocation.
+	if (!fromList) {
+		latestRefresh++;
+		countsRequest++;
+		channels.value = channels.value.filter((channel) => channel.name !== id);
+		if (open.value && !listReady.value) queueRefresh();
+	}
+	removedChannels.add(id);
+	delete unread.value[id];
+	drafts.delete(id);
+	desktop.close("message:" + id);
+	if (notice.value?.channel_id === id) notice.value = null;
+	refreshAccess();
+	if (active.value?.name !== id) return;
+	clearHistory();
+	currentWindow = undefined;
+	active.value = null;
+	jumpTarget.value = null;
+	status.value = "You no longer have access to this conversation.";
+}
+
+function close(restoreFocus = true) {
+	open.value = false;
+	latestRefresh++;
+	listReady.value = false;
+	// Keep the authorized user's draft and location, never render a previous
+	// conversation snapshot on reopen while the new request is pending.
+	clearHistory();
 	if (restoreFocus) launcher.value?.$el.focus();
 }
 
@@ -250,8 +311,7 @@ function toggle() {
 }
 
 function pickCoworker(value = false) {
-	stopTracking();
-	viewRevision++;
+	clearHistory();
 	active.value = null;
 	choosing.value = value;
 	query.value = "";
@@ -264,6 +324,7 @@ function chooseList(mode) {
 }
 
 function openChannel(channel, messageId = null) {
+	if (removedChannels.has(channel.name)) return;
 	desktop.close("message:" + channel.name);
 	jumpTarget.value = messageId;
 	if (!drafts.has(channel.name))
@@ -275,11 +336,9 @@ function openChannel(channel, messageId = null) {
 			busy: false,
 		});
 	if (active.value?.name !== channel.name) {
-		messages.value = [];
+		clearHistory();
 		currentWindow = messageWindow(channel.name);
-		stopTracking();
-	}
-	viewRevision++;
+	} else viewRevision++;
 	active.value = channel;
 	listMode.value = channel.is_direct_message ? "messages" : "channels";
 	choosing.value = false;
@@ -340,8 +399,7 @@ async function loadMessages(id, scrollToLatest = false) {
 		const box = stream.value;
 		if (!box) return;
 		const items = page.messages || [];
-		const followsLatest =
-			scrollToLatest || box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+		const followsLatest = scrollToLatest || nearBottom(box);
 		const viewportTop = box.getBoundingClientRect().top;
 		const nextIds = new Set(items.map((item) => item.name));
 		const anchor = followsLatest
@@ -353,9 +411,12 @@ async function loadMessages(id, scrollToLatest = false) {
 			  );
 		const previousScroll = box.scrollTop;
 		const offset = anchor?.getBoundingClientRect().top;
+		const entering = !historyReady.value;
 		messages.value = windowState.finish(items, Boolean(target));
+		historyReady.value = true;
 		await nextTick();
 		if (request !== latestLoad || active.value?.name !== id || !visible()) return;
+		if (entering && !target) composer.value?.focus();
 		if (target) {
 			const item = [...box.children].find((child) => child.dataset.messageId === target);
 			if (item) {
@@ -373,11 +434,10 @@ async function loadMessages(id, scrollToLatest = false) {
 			}
 			status.value = messages.value.length ? "" : "No messages yet.";
 		}
-		if (readTracker) readTracker.resume(page.last_visit);
-		else readTracker = trackVisibleMessages(box, id, page.last_visit, api, queueRefresh);
-
-	} catch {
+		resumeReadTracking(box, id, page.last_visit);
+	} catch (error) {
 		if (request === latestLoad && active.value?.name === id) {
+			if (isAccessDenied(error)) return removeMembership(id);
 			windowState.cancel();
 			status.value = "Could not update the conversation. Reopen it to retry.";
 		}
@@ -400,7 +460,7 @@ function receiveMessage(kind, event, recovering = false) {
 	const id = active.value?.name;
 	if (!open.value || !id || event?.channel_id !== id) return;
 	const box = stream.value;
-	const follow = box && box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+	const follow = box && nearBottom(box);
 	const key = kind + ":" + event.message_id;
 	if (!recovering) recoveringEvents.delete(key);
 	const result = currentWindow.receive(messages.value, kind, event, Boolean(jumpTarget.value));
@@ -449,9 +509,11 @@ async function recoverMessage(id, name, kind, key) {
 			event.message_details = patch;
 		} else event.message_details = row;
 		receiveMessage(kind, event, true);
-	} catch {
-		if (revision === viewRevision && recoveringEvents.get(key) === token)
+	} catch (error) {
+		if (revision === viewRevision && recoveringEvents.get(key) === token) {
+			if (isAccessDenied(error)) return removeMembership(id);
 			status.value = "Could not update this message.";
+		}
 	} finally {
 		if (recoveringEvents.get(key) === token) recoveringEvents.delete(key);
 	}
@@ -495,7 +557,7 @@ function openNotice() {
 
 function onRealtime(event) {
 	queueRefresh();
-	if (!event?.channel_id) return;
+	if (!event?.channel_id || removedChannels.has(event.channel_id)) return;
 	if (event.event_type === "track_visit" && event.channel_id === active.value?.name)
 		readTracker?.acknowledge(event.last_visit);
 	const viewing = visible() && active.value?.name === event.channel_id;
@@ -536,8 +598,7 @@ async function recoverConversation(connected) {
 	clearTimeout(refreshTimer);
 	clearTimeout(loadTimer);
 	if (!id || !box) {
-		if (open.value) await refresh();
-		else await refreshCounts();
+		await refresh();
 		return;
 	}
 
@@ -547,7 +608,7 @@ async function recoverConversation(connected) {
 		connected() && revision === viewRevision && request === latestLoad && box === stream.value;
 	let follow, anchor, offset;
 	function rememberPosition() {
-		follow = !target && box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+		follow = !target && nearBottom(box);
 		if (follow) return;
 		const top = box.getBoundingClientRect().top;
 		anchor = [...box.children].find((row) => row.getBoundingClientRect().bottom > top);
@@ -558,10 +619,12 @@ async function recoverConversation(connected) {
 	try {
 		page = await windowState.reconcile(messages.value, api, current, target, rememberPosition);
 	} catch (error) {
+		if (current() && isAccessDenied(error)) return removeMembership(id);
 		if (current()) throw error;
 		return;
 	}
 	if (!current() || !page) return;
+	historyReady.value = true;
 	if (status.value === "Loading messages..." || status.value.startsWith("Could not update the conversation")
 		|| status.value === "No messages yet.") {
 		status.value = messages.value.length ? "" : "No messages yet.";
@@ -570,11 +633,10 @@ async function recoverConversation(connected) {
 	if (!current()) return;
 	if (follow) box.scrollTop = box.scrollHeight;
 	else if (anchor?.parentElement === box) box.scrollTop += anchor.getBoundingClientRect().top - offset;
-	if (readTracker) readTracker.resume(page.last_visit);
-	else readTracker = trackVisibleMessages(box, id, page.last_visit, api, queueRefresh);
+	resumeReadTracking(box, id, page.last_visit);
 
 	const results = await Promise.allSettled([
-		refreshCounts(),
+		refresh(),
 		...messageViews.value.map((view) => view.refreshPoll()),
 	]);
 	if (current() && results.some((result) => result.status === "rejected"))
@@ -617,7 +679,8 @@ onMounted(() => {
 			connection.value = state;
 			if (state === "connected") refreshAccess();
 		},
-		refreshAccess
+		refreshAccess,
+		removeMembership
 	);
 	frappe.ui.keys.add_shortcut({
 		shortcut: shortcut.toLowerCase(),
@@ -679,7 +742,7 @@ onBeforeUnmount(() => {
 					/>
 					<h2 id="raven-desk-chat-title">{{ header }}</h2>
 					<VoiceCall
-						:channel="active"
+						:channel="historyReady ? active : null"
 						:people="directory"
 						:overlay="open ? inlineCall : callOverlay"
 						:audio-target="callOverlay"
@@ -715,6 +778,7 @@ onBeforeUnmount(() => {
 						@click="close()"
 					/>
 				</header>
+				<AccessRequests :open="open" :revision="accessRevision" />
 				<div ref="inlineCall"></div>
 				<p v-if="connection !== 'connected'" class="rdc-status" role="status">
 					{{ connection === "offline" ? "Offline" : connection === "recovering" ? "Recovering..." : "Reconnecting..." }}
@@ -744,16 +808,8 @@ onBeforeUnmount(() => {
 						v-model="query"
 						type="search"
 						class="rdc-search"
-						:aria-label="
-							choosing
-								? 'Search by name or email'
-								: 'Search conversations and messages'
-						"
-						:placeholder="
-							choosing
-								? 'Search by name or email'
-								: 'Search conversations and messages'
-						"
+						:aria-label="searchLabel"
+						:placeholder="searchLabel"
 					/>
 					<div
 						v-if="!choosing"
@@ -826,7 +882,7 @@ onBeforeUnmount(() => {
 								Searching messages…
 							</p>
 							<p
-								v-else-if="searchState === 'done' && !searchRows.length"
+								v-else-if="searchState === 'done' && !searchRows.length && !searchCursor"
 								class="rdc-hint"
 								role="status"
 							>
@@ -851,7 +907,7 @@ onBeforeUnmount(() => {
 					<div ref="stream" class="rdc-messages" aria-label="Recent messages">
 						<ChatMessage
 							@changed="onMessageChanged"
-							v-for="message in messages"
+							v-for="message in historyReady ? messages : []"
 							ref="messageViews"
 							:key="message.name"
 							:message="message"
@@ -864,7 +920,7 @@ onBeforeUnmount(() => {
 				</template>
 				<p v-if="status" class="rdc-status" role="status">{{ status }}</p>
 				<Composer
-					v-if="active && draft"
+					v-if="active && historyReady && draft"
 					:key="active.name"
 					ref="composer"
 					:channel-id="active.name"

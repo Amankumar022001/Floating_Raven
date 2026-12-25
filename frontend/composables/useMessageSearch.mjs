@@ -1,7 +1,7 @@
 import { onScopeDispose, ref, watch } from "vue";
 import { rpc } from "../services/raven.mjs";
 
-export function useMessageSearch(query, unreadOnly) {
+export function useMessageSearch(query, unreadOnly, accessRevision) {
   const searchHits = ref([]);
   const searchCursor = ref(null);
   const searchState = ref("");
@@ -25,7 +25,7 @@ export function useMessageSearch(query, unreadOnly) {
     }
   }
 
-  watch([query, unreadOnly], ([term]) => {
+  watch([query, unreadOnly, accessRevision], ([term]) => {
     clearTimeout(timer);
     const request = ++revision;
     searchHits.value = [];

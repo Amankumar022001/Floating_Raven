@@ -1,26 +1,48 @@
+const batchSends = new Set([
+  "raven.api.raven_message.send_message_with_attachments",
+  "raven_chat.access.send_checked",
+  "raven_chat.access.send_protected",
+]);
+
 export const rpc = async (method, args = {}, write = false) => {
   const url = "/api/method/" + method;
-  const response = await fetch(
-    write ? url : url + "?" + new URLSearchParams(args),
-    write
-      ? {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Frappe-CSRF-Token": frappe.csrf_token,
-          },
-          body: JSON.stringify(args),
-        }
-      : {}
-  );
-  if (!response.ok) throw new Error(method);
+  const options = write
+    ? {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Frappe-CSRF-Token": frappe.csrf_token,
+        },
+        body: JSON.stringify(args),
+      }
+    : {};
+  const canRetry = write && batchSends.has(method) && typeof args?.client_id === "string" && args.client_id.trim();
+  let response = await fetch(write ? url : url + "?" + new URLSearchParams(args), options);
+
+  // A deadlock rolls back the request. Reuse the serialized Raven batch in a
+  // fresh transaction so access is checked again. Never replay an ambiguous failure.
+  if (!response.ok && canRetry) {
+    for (const base of [100, 200, 400, 800, 1000]) {
+      if (response.status !== 500 && response.status !== 508) break;
+      const failure = await response.json().catch(() => null);
+      if (failure?.exc_type !== "QueryDeadlockError") break;
+      await new Promise((resolve) => setTimeout(resolve, base * (1 + 2 * Math.random())));
+      response = await fetch(url, options);
+    }
+  }
+  if (!response.ok) throw Object.assign(new Error(method), { status: response.status });
   return (await response.json()).message;
 };
 
 export const api = (method, args, write) =>
   rpc("raven.api." + method, args, write);
 
+export function isAccessDenied(error) {
+  return error?.status === 401 || error?.status === 403;
+}
+
 export function hasDocumentLink(message) {
+  if (message.raven_chat_restricted === 1) return true;
   if (message.link_doctype && message.link_document) return true;
   const data = message.json;
   try {

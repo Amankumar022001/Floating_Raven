@@ -106,6 +106,18 @@ test("equal timestamp rows share one Raven visit", async (t) => {
   assert.equal(f.calls.length, 1);
 });
 
+test("only visible rows with message IDs can advance the read position", async (t) => {
+  const f = fixture(t);
+  f.visible(f.row("", second), f.row("incomplete", ""), f.row("foreign", second, "other"));
+  await f.tick(5000);
+  assert.equal(f.calls.length, 0);
+  f.visible(f.latest, f.older);
+  await f.tick(1000);
+  f.visible(f.row("same-time", second));
+  await f.tick(500);
+  assert.deepEqual(f.calls.map((call) => call[1].last_visit), [second]);
+});
+
 test("closing or switching cancels pending visits and rejects late callbacks", async (t) => {
   const f = fixture(t);
   f.visible(f.older);
@@ -207,4 +219,51 @@ test("recovery while hidden or scrolled up advances only upon a fresh visible in
   f.visible(f.latest);
   await f.tick();
   assert.deepEqual(f.calls.map((call) => call[1].last_visit), [second]);
+});
+
+test("continuous visible traffic advances every five seconds, then flushes the tail", async (t) => {
+  const f = fixture(t);
+  const timestamp = (i) => first.slice(0, -6) + String(i).padStart(6, "0");
+  for (let i = 1; i <= 21; i++) {
+    f.visible(f.row(String(i), timestamp(i)));
+    if (i === 8) f.tracker.resume("");
+    await f.tick(500);
+    assert.equal(f.calls.length, Math.floor(i / 10));
+  }
+  await f.tick(1000);
+  await f.tick(5000);
+  assert.deepEqual(f.calls.map((call) => call[1].last_visit), [10, 20, 21].map(timestamp));
+});
+
+test("a hidden tab or disposed tracker cannot fire a pending maximum-wait visit", async (t) => {
+  const f = fixture(t);
+  for (let i = 1; i <= 4; i++) {
+    f.visible(f.row(String(i), first.slice(0, -1) + i));
+    await f.tick(1000);
+  }
+  f.page.hidden = true;
+  f.page.dispatchEvent(new Event("visibilitychange"));
+  await f.tick(600);
+  f.page.hidden = false;
+  f.page.dispatchEvent(new Event("visibilitychange"));
+  f.visible(f.row("5", first.slice(0, -1) + "5"));
+  await f.tick(500);
+  assert.equal(f.calls.length, 0);
+  f.tracker.dispose();
+  await f.tick(6000);
+  assert.equal(f.calls.length, 0);
+});
+
+test("a remote acknowledgement clears the deadline for the next visible batch", async (t) => {
+  const f = fixture(t);
+  for (let i = 1; i <= 4; i++) {
+    f.visible(f.row(String(i), first.slice(0, -1) + i));
+    await f.tick(1000);
+  }
+  f.tracker.acknowledge(first.slice(0, -1) + "4");
+  f.visible(f.row("5", first.slice(0, -1) + "5"));
+  await f.tick(1000);
+  assert.equal(f.calls.length, 0);
+  await f.tick(500);
+  assert.equal(f.calls.length, 1);
 });

@@ -1,11 +1,12 @@
 const delay = 1500;
+const maxWait = 5000;
 
-// Raven compares creation timestamps at server precision. The ID only breaks
-// ties in the display order; track_visit accepts a timestamp alone.
+// Keep Raven's full timestamp precision. Equal timestamps share one read position.
 export function trackVisibleMessages(root, channel, lastVisit, post, onRecorded) {
   let acknowledged = lastVisit || "";
-  let newest;
+  let newest = "";
   let timer;
+  let deadline;
   let sending = false;
   let retried = false;
   let disposed = false;
@@ -15,21 +16,34 @@ export function trackVisibleMessages(root, channel, lastVisit, post, onRecorded)
     return !disposed && !document.hidden && document.hasFocus() && root.isConnected;
   }
 
+  function cancel() {
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    deadline = undefined;
+  }
+
   function acknowledge(timestamp) {
     if (timestamp > acknowledged) acknowledged = timestamp;
+    if (newest <= acknowledged) cancel();
+  }
+
+  function canSend() {
+    return reading() && !sending && newest > acknowledged;
   }
 
   function schedule() {
+    if (!canSend()) return;
     clearTimeout(timer);
-    if (reading() && !sending && newest?.creation > acknowledged) {
-      timer = setTimeout(flush, delay);
-    }
+    timer = setTimeout(flush, delay);
+    // A busy conversation may never go quiet. Bound the wait from the first visible row.
+    deadline ??= setTimeout(flush, maxWait);
   }
 
   async function flush() {
-    if (!reading() || sending || !newest || newest.creation <= acknowledged) return;
+    cancel();
+    if (!canSend()) return;
     sending = true;
-    const last_visit = newest.creation;
+    const last_visit = newest;
     let recorded = false;
     try {
       recorded = await post("raven_channel_member.track_visit", { channel_id: channel, last_visit }, true);
@@ -42,7 +56,7 @@ export function trackVisibleMessages(root, channel, lastVisit, post, onRecorded)
     if (recorded === true) {
       acknowledge(last_visit);
       onRecorded();
-    } else if (newest.creation === last_visit) {
+    } else if (newest === last_visit) {
       if (retried) return;
       retried = true;
     }
@@ -50,21 +64,18 @@ export function trackVisibleMessages(root, channel, lastVisit, post, onRecorded)
   }
 
   function observe() {
-    clearTimeout(timer);
     observer?.disconnect();
-    if (!reading()) return;
+    if (!reading()) return cancel();
     const current = new IntersectionObserver((entries) => {
       if (current !== observer || !reading()) return;
+      const previous = newest;
       for (const entry of entries) {
         if (!entry.isIntersecting || entry.target.parentElement !== root) continue;
         const { messageId, creation, channelId } = entry.target.dataset;
         if (channelId !== channel || !messageId || !creation || creation <= acknowledged) continue;
-        if (newest && creation < newest.creation) continue;
-        if (creation === newest?.creation) {
-          if (messageId > newest.messageId) newest.messageId = messageId;
-          continue;
-        }
-        newest = { messageId, creation };
+        if (creation > newest) newest = creation;
+      }
+      if (newest > previous) {
         retried = false;
         schedule();
       }
@@ -102,7 +113,7 @@ export function trackVisibleMessages(root, channel, lastVisit, post, onRecorded)
     },
     dispose() {
       disposed = true;
-      clearTimeout(timer);
+      cancel();
       observer?.disconnect();
       changes.disconnect();
       document.removeEventListener("visibilitychange", observe);

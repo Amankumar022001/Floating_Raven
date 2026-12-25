@@ -91,7 +91,7 @@ def _peer(channel_id, current, *, required=True):
 	elif current not in users or len(users) != 2 or None in users:
 		error = _("You cannot call from this conversation.")
 	elif not all(raven_enabled and enabled for _, raven_enabled, enabled in rows):
-		error = _("Both users need an enabled Raven account.")
+		error = _("Both participants need active Frappe and Raven accounts.")
 	else:
 		return next(iter(users - {current}))
 	if required:
@@ -156,14 +156,14 @@ def start(channel_id: str):
 			}
 		)
 		_emit(
-            peer,
-            "ring",
-            call_id,
-            caller=current,
-            caller_name=frappe.get_cached_value("Raven User", current, "full_name") or current,
-            channel_id=channel_id,
-            timeout=RING_SECONDS,
-        )
+			peer,
+			"ring",
+			call_id,
+			caller=current,
+			caller_name=frappe.get_cached_value("Raven User", current, "full_name") or current,
+			channel_id=channel_id,
+			timeout=RING_SECONDS,
+		)
 	return {
 		"state": "ringing",
 		"call_id": call_id,

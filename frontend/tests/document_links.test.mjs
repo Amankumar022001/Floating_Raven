@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hasDocumentLink } from "../services/raven.mjs";
 
+test("filtered history keeps the permission-checked card without any document identifier", () => {
+  assert.equal(hasDocumentLink({ raven_chat_restricted: 1 }), true);
+  assert.equal(hasDocumentLink({ raven_chat_restricted: 0 }), false);
+});
+
 test("history can mix native and encrypted references", () => {
   const encrypted = { raven_chat_document: "opaque" };
   const messages = [

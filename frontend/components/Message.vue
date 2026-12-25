@@ -24,6 +24,7 @@ const poll = ref(null);
 const votes = ref([]);
 const selected = ref([]);
 const selection = ref();
+const voteDisabled = computed(() => loading.value || Boolean(votes.value.length || poll.value?.is_disabled));
 const own = computed(() => props.message.owner === props.user && !props.message.is_bot_message);
 const question = computed(() => props.message.content?.split("\n")[0] || "View poll");
 const label = (option) => option.option + " (" + (option.votes || 0) + ")";
@@ -67,7 +68,7 @@ async function loadPoll(recovering = false) {
 		selection.value = votes.value[0];
 	} catch {
 		if (request === pollRequest) {
-			error.value = "Could not load poll. Close and reopen to retry.";
+			error.value = "Could not load the poll. Reopen it to try again.";
 			if (recovering && expanded.value) throw new Error("Poll recovery failed");
 		}
 	} finally {
@@ -90,12 +91,16 @@ async function vote() {
 	const options = poll.value.is_multi_choice
 		? selected.value
 		: [selection.value].filter(Boolean);
-	if (
-		!votes.value.length &&
-		(!options.length || (poll.value.max_choices && options.length > poll.value.max_choices))
-	) {
-		error.value = "Select an allowed number of options.";
-		return;
+	if (!votes.value.length) {
+		const limit = poll.value.max_choices;
+		if (!options.length) {
+			error.value = "Choose an option before voting.";
+			return;
+		}
+		if (limit && options.length > limit) {
+			error.value = Number(limit) === 1 ? "Choose one option." : `Choose up to ${limit} options.`;
+			return;
+		}
 	}
 	loading.value = true;
 	try {
@@ -140,7 +145,7 @@ async function vote() {
 							:key="option.name"
 							:model-value="selected.includes(option.name)"
 							:label="label(option)"
-							:disabled="loading || Boolean(votes.length || poll.is_disabled)"
+							:disabled="voteDisabled"
 							@update:model-value="choose(option.name, $event)"
 						/>
 					</template>
@@ -148,7 +153,7 @@ async function vote() {
 						v-else
 						v-model="selection"
 						aria-label="Poll options"
-						:disabled="loading || Boolean(votes.length || poll.is_disabled)"
+						:disabled="voteDisabled"
 					>
 						<Radio
 							v-for="option in poll.options"

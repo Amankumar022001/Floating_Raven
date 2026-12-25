@@ -7,7 +7,7 @@ const unread = "raven:unread_channel_count_updated";
 const team = { name: "team", member_id: "membership" };
 const dm = { name: "dm", member_id: "peer", is_direct_message: 1 };
 
-function fixture(connected = true, onMessage, recover = () => {}, setState, onAccessChange, configure) {
+function fixture(connected = true, onMessage, recover = () => {}, setState, onAccessChange, configure, onMembershipRemoved) {
   const socket = new EventEmitter();
   socket.connected = connected;
   socket.io = new EventEmitter();
@@ -36,9 +36,39 @@ function fixture(connected = true, onMessage, recover = () => {}, setState, onAc
     doctype_subscribe(type) { this.emit("doctype_subscribe", type); },
     doctype_unsubscribe(type) { this.emit("doctype_unsubscribe", type); },
   };
-  const binding = bindRealtime(realtime, (event) => received.push(event), recover, undefined, onMessage, setState, onAccessChange);
+  const binding = bindRealtime(realtime, (event) => received.push(event), recover, undefined, onMessage, setState, onAccessChange, onMembershipRemoved);
   return { socket, outgoing, requests, rooms, received, realtime, ...binding };
 }
+
+test("membership removal detaches only the affected room and ignores late events", () => {
+  const removed = [];
+  const received = [];
+  const f = fixture(true, (kind) => received.push(kind), undefined, undefined, undefined, undefined,
+    (id) => removed.push(id));
+  const event = "raven_chat:membership_removed";
+  f.select(team);
+  f.socket.emit(event, {});
+  f.socket.emit(event, { channel_id: dm.name });
+  f.socket.emit("message_created", { channel_id: team.name });
+  f.socket.emit(event, { channel_id: team.name });
+  f.socket.emit("message_edited", { channel_id: team.name });
+  f.socket.emit("disconnect");
+  f.socket.emit("connect");
+  assert.deepEqual(received, ["message_created"]);
+  assert.deepEqual(removed, [dm.name, team.name]);
+  assert.deepEqual([...f.rooms], ["doctype:Raven User"]);
+  f.dispose();
+  assert.equal(f.socket.listenerCount(event), 0);
+});
+
+test("membership removal cannot unsubscribe a room shared with Desk", () => {
+  const f = fixture(true, undefined, undefined, undefined, undefined, undefined, () => {});
+  f.select(team);
+  f.realtime.emit("doc_subscribe", "Raven Channel", team.name);
+  f.socket.emit("raven_chat:membership_removed", { channel_id: team.name });
+  f.dispose();
+  assert.deepEqual([...f.rooms], ["doc:Raven Channel/team"]);
+});
 
 test("channel updates reach the drawer while open and closed", () => {
   const { select, rooms, socket, received } = fixture();
@@ -245,9 +275,11 @@ test("document access changes reuse the Desk socket and stop on dispose", () => 
   let changes = 0;
   const { socket, dispose } = fixture(true, undefined, undefined, undefined, () => changes++);
   socket.emit("raven_chat:access_changed");
+  socket.emit("update_user_permissions");
   dispose();
   socket.emit("raven_chat:access_changed");
-  assert.equal(changes, 1);
+  socket.emit("update_user_permissions");
+  assert.equal(changes, 2);
 });
 
 for (const missing of [["onAnyOutgoing"], ["offAnyOutgoing"], ["onAnyOutgoing", "offAnyOutgoing"], ["listenersAnyOutgoing"]]) {

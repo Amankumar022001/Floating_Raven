@@ -471,3 +471,24 @@
 	justify-content: flex-end;
 	margin-top: 6px;
 }
+
+.rdc-access-dialog, .rdc-access-card {
+	background: var(--surface-base);
+	color: var(--ink-gray-8);
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 10px;
+	padding: 12px;
+	overflow-wrap: anywhere;
+	font-size: 13px;
+	line-height: 1.5;
+}
+.rdc-access-dialog {
+	margin: auto;
+	width: min(400px, 92vw);
+	max-height: 80dvh;
+	overflow: auto;
+}
+.rdc-access-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.rdc-access-dialog p { margin-block: 10px; }
+.rdc-access-card { display: grid; gap: 6px; }
+.rdc-access-actions { display: flex; gap: 6px; flex-wrap: wrap; }

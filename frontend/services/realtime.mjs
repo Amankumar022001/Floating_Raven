@@ -35,7 +35,7 @@ function observeOutgoing(socket, observe) {
   }
 }
 
-export function bindRealtime(realtime, onUnread, onReconnect, list = globalThis.cur_list, onMessage, setState = () => {}, onAccessChange) {
+export function bindRealtime(realtime, onUnread, onReconnect, list = globalThis.cur_list, onMessage, setState = () => {}, onAccessChange, onMembershipRemoved) {
   const socket = realtime.socket;
   if (!socket) {
     setState("offline");
@@ -205,8 +205,22 @@ export function bindRealtime(realtime, onUnread, onReconnect, list = globalThis.
   globalThis.document?.addEventListener("visibilitychange", wake);
   const handlers = new Map();
   if (onAccessChange) {
-    handlers.set("raven_chat:access_changed", onAccessChange);
-    realtime.on("raven_chat:access_changed", onAccessChange);
+    for (const event of ["raven_chat:access_changed", "update_user_permissions"]) {
+      handlers.set(event, onAccessChange);
+      realtime.on(event, onAccessChange);
+    }
+  }
+  if (onMembershipRemoved) {
+    const event = "raven_chat:membership_removed";
+    const remove = (payload) => {
+      const id = payload?.channel_id;
+      if (typeof id !== "string" || !id) return;
+      // Stop accepting room events before the Vue selection watcher runs.
+      if (active === id) select(null);
+      onMembershipRemoved(id);
+    };
+    handlers.set(event, remove);
+    realtime.on(event, remove);
   }
   if (onMessage) {
     for (const kind of ["message_created", "message_edited", "message_deleted", "message_reacted", "poll_update"]) {
