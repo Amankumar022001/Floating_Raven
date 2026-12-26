@@ -64,7 +64,7 @@ Run `bench start` on a new development bench. On a managed bench, use its normal
 
 ## Using the drawer
 
-Press **Alt+R** or click the Raven tab. Drag the tab to either side of Desk. The browser remembers its position.
+Press **Alt+R** or click the Raven tab. Below 768px, tap the floating chat bubble above the bottom navigation. Drag it to either edge. The browser remembers the bubble and desktop tab positions separately.
 
 - Switch between **Messages** and **Channels**, filter unread conversations or search message text. Select a result to open it in context.
 - A text message appears with **Sending...** while you wait for Raven. Messages with files or documents wait for server confirmation. If delivery is uncertain, check the conversation before retrying. An unchanged draft keeps the same batch ID for retries.

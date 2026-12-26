@@ -45,10 +45,12 @@
 .raven-desk-chat .rdc-launcher[aria-expanded="true"] {
 	background: #253653;
 }
-.raven-desk-chat .rdc-launcher[aria-expanded="false"]:not(:hover):not(:focus-visible) {
-	background: rgb(23 36 58 / 78%);
-	color: #ffdfa6;
-	box-shadow: 0 4px 14px #15213c2b;
+@media (min-width: 768px) {
+	.raven-desk-chat .rdc-launcher[aria-expanded="false"]:not(:hover):not(:focus-visible) {
+		background: rgb(23 36 58 / 78%);
+		color: #ffdfa6;
+		box-shadow: 0 4px 14px #15213c2b;
+	}
 }
 .raven-desk-chat.rdc-dragging .rdc-launcher {
 	cursor: grabbing;
@@ -101,6 +103,55 @@
 	width: min(370px, calc(100vw - var(--rdc-left-offset, 0px) - var(--rdc-tab-width) - 16px));
 	transform-origin: left center;
 }
+@media (width < 768px) {
+	.raven-desk-chat {
+		--rdc-tab-width: 52px;
+		--rdc-tab-center: clamp(
+			calc(38px + env(safe-area-inset-top)),
+			var(--rdc-tab-height, 100dvh),
+			calc(100dvh - var(--desk-mobile-nav-height, 57px) - 38px)
+		);
+	}
+	.raven-desk-chat[data-side] .rdc-launcher {
+		right: max(16px, env(safe-area-inset-right));
+		width: 44px;
+		height: 44px;
+		border-radius: 50%;
+		background: rgb(23 36 58 / 62%);
+		border-color: rgb(255 255 255 / 25%);
+		color: white;
+	}
+	.raven-desk-chat[data-side="left"] .rdc-launcher {
+		right: auto;
+		left: max(16px, env(safe-area-inset-left));
+	}
+	.raven-desk-chat.rdc-dragging[data-side] .rdc-launcher {
+		left: clamp(12px, calc(var(--rdc-drag-x) - 22px), calc(100vw - 56px));
+		right: auto;
+	}
+	.raven-desk-chat[data-side] .rdc-launcher:is(:active, :focus-visible, [aria-expanded="true"]),
+	.raven-desk-chat.rdc-dragging .rdc-launcher {
+		background: #17243a;
+	}
+	.rdc-label { display: none; }
+	.rdc-launcher::before {
+		content: "";
+		position: absolute;
+		width: 3px;
+		height: 3px;
+		border-radius: 50%;
+		background: currentColor;
+		transform: translateX(-3px);
+		box-shadow: 6px 0 currentColor;
+	}
+	.rdc-launcher .rdc-badge {
+		right: -5px;
+		left: auto;
+		background: var(--red-500, #f45550);
+		color: white;
+	}
+}
+
 @media (prefers-reduced-motion: no-preference) {
 	.rdc-launcher {
 		transition: background-color 170ms ease, color 170ms ease, box-shadow 170ms ease;

@@ -1,26 +1,26 @@
 export function bindChatTab(root, launcher, user, togglePanel) {
-  const storageKey = "raven_chat:tab:" + user;
-  let position = { side: "right", height: 0.5 };
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (
-      saved &&
-      ["left", "right"].includes(saved.side) &&
-      Number.isFinite(saved.height)
-    ) {
-      position = {
-        side: saved.side,
-        height: Math.max(0, Math.min(1, saved.height)),
-      };
+  const phone = window.matchMedia("(width < 768px)");
+  let mobile, storageKey, position;
+
+  function restore() {
+    mobile = phone.matches;
+    storageKey = (mobile ? "raven_chat:bubble:" : "raven_chat:tab:") + user;
+    position = { side: "right", height: mobile ? 1 : 0.5 };
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (saved && ["left", "right"].includes(saved.side) && Number.isFinite(saved.height)) {
+        position = { side: saved.side, height: Math.max(0, Math.min(1, saved.height)) };
+      }
+    } catch {
+      // Keep the default when storage is unavailable.
     }
-  } catch {
-    // The tab still works when browser storage is unavailable.
+    place(position);
   }
 
   function positionBesideNavigation() {
     // Below the Desk breakpoint, navigation opens as a temporary drawer.
     let edge = 0;
-    if (window.matchMedia("(min-width: 768px)").matches) {
+    if (!mobile) {
       const sidebar = document.querySelector(".body-sidebar-container");
       const dock = document.querySelector("body.dock-pinned #desk-dock");
       edge = Math.max(
@@ -87,6 +87,7 @@ export function bindChatTab(root, launcher, user, togglePanel) {
     if (!dragged && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 8) return;
     dragged = true;
     root.classList.add("rdc-dragging");
+    if (mobile) root.style.setProperty("--rdc-drag-x", event.clientX + "px");
     place(dropPosition(event));
   });
 
@@ -110,13 +111,20 @@ export function bindChatTab(root, launcher, user, togglePanel) {
   )) {
     navigationObserver.observe(navigation);
   }
-  window.addEventListener("resize", positionBesideNavigation, { signal });
+  window.addEventListener("resize", () => {
+    if (mobile !== phone.matches) {
+      pointer = undefined;
+      root.classList.remove("rdc-dragging");
+      restore();
+    }
+    positionBesideNavigation();
+  }, { signal });
   const bodyObserver = new MutationObserver(positionBesideNavigation);
   bodyObserver.observe(document.body, {
     attributes: true,
     attributeFilter: ["class"],
   });
-  place(position);
+  restore();
   return () => {
     lifecycle.abort();
     navigationObserver.disconnect();

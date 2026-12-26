@@ -8,7 +8,7 @@ function setup(t, saved) {
   const captures = [];
   const toggled = t.mock.fn();
   const browser = Object.assign(new EventTarget(), {
-    innerWidth: 1000, innerHeight: 800, matchMedia: () => ({ matches: true }),
+    innerWidth: 1000, innerHeight: 800, matchMedia: () => ({ get matches() { return browser.innerWidth < 768; } }),
   });
   const sidebar = { getBoundingClientRect: () => ({ right: 150 }) };
   const dock = { getBoundingClientRect: () => ({ right: 200.1 }) };
@@ -18,7 +18,7 @@ function setup(t, saved) {
     querySelectorAll: () => [sidebar, dock],
   };
   const storage = {
-    getItem: () => saved,
+    getItem: (key) => values.has(key) ? JSON.stringify(values.get(key)) : key.startsWith("raven_chat:tab:") ? saved : null,
     setItem: (key, value) => values.set(key, JSON.parse(value)),
   };
   class Observer {
@@ -81,7 +81,7 @@ test("lost pointer capture restores the saved side and mobile resize clears the 
   assert.equal(root.dataset.side, "left");
   assert.equal(values.get("--rdc-tab-height"), "100dvh");
   assert.equal(values.has("raven_chat:tab:user"), false);
-  browser.matchMedia = () => ({ matches: false });
+  browser.innerWidth = 390;
   browser.dispatchEvent(new Event("resize"));
   assert.equal(values.get("--rdc-left-offset"), "0px");
 });
@@ -102,4 +102,27 @@ test("storage failure leaves the tab usable and disposal detaches observers and 
   browser.dispatchEvent(new Event("resize"));
   assert.equal(values.has("--rdc-left-offset"), false);
   assert.equal(toggled.mock.callCount(), 1);
+});
+
+test("phone bubble defaults above navigation and does not move the desktop tab", (t) => {
+  const { browser, root, values, fire, toggled } = setup(t, '{"side":"left","height":0.25}');
+  const resize = (width) => {
+    browser.innerWidth = width;
+    browser.dispatchEvent(new Event("resize"));
+  };
+  resize(390);
+  assert.equal(root.dataset.side, "right");
+  assert.equal(values.get("--rdc-tab-height"), "100dvh");
+  fire("pointerdown", { clientX: 350 });
+  fire("pointermove", { clientX: 105, clientY: 320 });
+  assert.equal(values.get("--rdc-drag-x"), "105px");
+  fire("pointerup", { clientX: 105, clientY: 320 });
+  fire("click");
+  assert.equal(toggled.mock.callCount(), 0);
+  assert.deepEqual(values.get("raven_chat:bubble:user"), { side: "left", height: 0.4 });
+  resize(768);
+  assert.equal(values.get("--rdc-tab-height"), "25dvh");
+  resize(375);
+  assert.equal(root.dataset.side, "left");
+  assert.equal(values.get("--rdc-tab-height"), "40dvh");
 });
