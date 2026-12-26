@@ -13,6 +13,7 @@ const props = defineProps({
 	message: { type: Object, required: true },
 	user: { type: String, required: true },
 });
+const formatTime = (value) => frappe.datetime.str_to_user(value);
 const emit = defineEmits(["changed", "action"]);
 const expanded = ref(false);
 let pollRequest = 0;
@@ -191,6 +192,10 @@ async function vote() {
 				excerpt(message) || "Message"
 			}}</span>
 		</template>
+		<small v-if="message.message_type === 'System'" class="rdc-hint">
+			{{ formatTime(message.creation) }}
+		</small>
+		<small v-else-if="Number(message.is_edited) === 1" class="rdc-hint">Edited</small>
 		<MessageActions
 			v-if="message.name && message.message_type !== 'System'"
 			:message="message"

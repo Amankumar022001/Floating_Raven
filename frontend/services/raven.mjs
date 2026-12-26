@@ -249,7 +249,7 @@ export function editMessage(name, draft) {
 }
 
 export function removeMessage(name) {
-  return api("raven_message.delete_messages", { message_ids: [name] }, true);
+  return rpc("raven_chat.references.delete_message", { message_id: name }, true);
 }
 
 export function toggleReaction(message_id, key, item) {

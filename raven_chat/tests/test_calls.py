@@ -8,6 +8,7 @@ from raven_chat import calls
 class TestCallSignaling(TestCase):
 	def setUp(self):
 		self.cache = {}
+		self.history = self.enterContext(patch.object(calls, "system_message"))
 		self.events = self.enterContext(patch.object(calls, "_emit"))
 		self.framework = self.enterContext(patch.object(calls, "frappe"))
 		self.framework.session.user = "caller@example.test"
@@ -37,6 +38,43 @@ class TestCallSignaling(TestCase):
 		self.assertEqual(calls.respond(call_id, "end")["state"], "ended")
 		self.assertFalse(self.cache)
 
+	def test_ringing_requires_recipient_and_is_acknowledged_once(self):
+		call_id = calls.start("test-dm")["call_id"]
+		self.events.reset_mock()
+		self.framework.throw.side_effect = PermissionError
+		with self.assertRaises(PermissionError):
+			calls.respond(call_id, "ringing")
+		self.framework.session.user = "callee@example.test"
+		for _ in range(2):
+			calls.respond(call_id, "ringing")
+		self.events.assert_called_once_with("caller@example.test", "ringing", call_id)
+		calls.respond(call_id, "decline")
+		calls.respond(call_id, "end")
+		self.history.assert_called_once_with("test-dm", "Voice call declined")
+
+	def test_missed_call_on_ring_timeout(self):
+		call_id = calls.start("test-dm")["call_id"]
+		calls._get(call_id)["ring_until"] = 0
+		calls.respond(call_id, "end")
+		calls.respond(call_id, "end")
+		self.history.assert_called_once_with("test-dm", "Missed voice call")
+		self.assertFalse(self.cache)
+
+	def test_duration_from_first_connection_only(self):
+		with patch.object(calls.time, "time", return_value=1000) as clock:
+			call_id = self.active_call()
+			clock.return_value = 1005
+			calls.respond(call_id, "connected")
+			clock.return_value = 1010
+			calls.respond(call_id, "connected")
+			clock.return_value = 1068
+			calls.respond(call_id, "end")
+		self.history.assert_called_once_with("test-dm", "Voice call completed (01:03)")
+
+	def test_failed_connection_is_not_completed(self):
+		calls.respond(self.active_call(), "end")
+		self.history.assert_called_once_with("test-dm", "Voice call did not connect")
+
 	def test_outsider_cannot_read_a_call_session(self):
 		call_id = calls.start("test-dm")["call_id"]
 		self.framework.throw.side_effect = PermissionError
@@ -62,6 +100,7 @@ class TestCallSignaling(TestCase):
 		return call_id
 
 	def assert_ended_once(self, call_id):
+		self.history.assert_not_called()
 		self.assertEqual(calls.heartbeat(call_id), {"state": "ended"})
 		self.assertEqual(calls.respond(call_id, "end"), {"state": "ended"})
 		self.assertEqual(calls.signal(call_id, "candidate", {"candidate": "late"}), {"state": "ended"})

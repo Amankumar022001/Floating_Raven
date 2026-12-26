@@ -48,7 +48,7 @@ async function submit(kind, key, item) {
 	try {
 		let saved;
 		if (kind === "message_reacted") await toggleReaction(row.name, key, item);
-		else if (kind === "message_deleted") await removeMessage(row.name);
+		else if (kind === "message_deleted") saved = await removeMessage(row.name);
 		else saved = await editMessage(row.name, draft.value);
 		close();
 		emit("changed", kind, row, saved);

@@ -14,6 +14,33 @@ from raven_chat import access, document_links as links, hooks, references
 
 
 class TestReferences(TestCase):
+	def test_delete_replaces_only_own_message_with_safe_system_entry(self):
+		doc = Mock(owner="sender", message_type="Text", is_thread=0, channel_id="room",
+			creation="2026-01-01 10:00:00", text="private", file="/private/files/x")
+		event = Mock()
+		self.framework.get_doc.side_effect = [doc, event]
+		references.delete_message("source")
+		doc.check_permission.assert_called_once_with("delete")
+		doc.delete.assert_called_once_with(delete_permanently=True)
+		self.assertEqual(self.framework.get_doc.call_args.args[0], {
+			"doctype": "Raven Message", "message_type": "System", "channel_id": "room",
+			"text": "This message was deleted", "content": "This message was deleted",
+		})
+		self.assertEqual(event.creation, doc.creation)
+		event.insert.assert_called_once_with()
+
+	def test_delete_denies_foreign_thread_system_and_revoked_messages(self):
+		doc = Mock()
+		self.framework.get_doc.return_value = doc
+		for owner, kind, thread in [("peer", "Text", 0), ("sender", "System", 0),
+				("sender", "Text", 1), ("sender", "Text", 0)]:
+			doc.owner, doc.message_type, doc.is_thread = owner, kind, thread
+			doc.check_permission.side_effect = frappe.PermissionError
+			with self.assertRaises(frappe.PermissionError):
+				references.delete_message("source")
+		doc.delete.assert_not_called()
+		doc.insert.assert_not_called()
+
 	def setUp(self):
 		self.framework = Mock()
 		self.framework.session.user = "sender"

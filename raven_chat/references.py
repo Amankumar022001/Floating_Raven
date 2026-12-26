@@ -16,6 +16,34 @@ def _deny():
 	frappe.throw(_("Cannot forward this document."), frappe.PermissionError)
 
 
+def system_message(channel_id, text, *, creation=None):
+	"""Write a channel event through Raven without copying any message payload."""
+	event = frappe.get_doc({
+		"doctype": "Raven Message", "message_type": "System",
+		"channel_id": channel_id, "text": text, "content": text,
+	})
+	if creation:
+		# Keep the placeholder at the original position in the timeline.
+		event.owner = frappe.session.user
+		event.creation = creation
+		event.flags.keep_user_and_timestamp = True
+	return event.insert()
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_message(message_id: str):
+	if not links._identifier(message_id):
+		frappe.throw(_("Invalid message."))
+	doc = frappe.get_doc("Raven Message", message_id, for_update=True)
+	if doc.owner != frappe.session.user or doc.message_type == "System" or doc.is_thread:
+		frappe.throw(_("Cannot delete this message."), frappe.PermissionError)
+	doc.check_permission("delete")
+	# Same single-document lifecycle as Raven's delete_messages.
+	doc.delete(delete_permanently=True)
+	marker = system_message(doc.channel_id, "This message was deleted", creation=doc.creation)
+	return {key: marker.get(key) for key in ("name", "channel_id", "creation", "owner", "message_type", "text")}
+
+
 def _quoted_targets(rows):
 	"""Find native auto-labels in legacy reply snapshots, including off-page parents."""
 	# Pins omit linked_message. Resolve all potential labels in one same-channel

@@ -69,7 +69,7 @@ Press **Alt+R** or click the Raven tab. Drag the tab to either side of Desk. The
 - Switch between **Messages** and **Channels**, filter unread conversations or search message text. Select a result to open it in context.
 - A text message appears with **Sending...** while you wait for Raven. Messages with files or documents wait for server confirmation. If delivery is uncertain, check the conversation before retrying. An unchanged draft keeps the same batch ID for retries.
 - Attach files, link documents, mention people, format text or create a poll.
-- Edit your own messages with the pencil icon. Use native Raven for rich text the drawer can?t preserve, including mentions. Deleting a message requires confirmation. You can?t delete a thread starter from the drawer.
+- Edit your own messages with the pencil icon. Use native Raven for rich text the drawer can?t preserve, including mentions. Edited messages show an Edited label. Deleting a message from the drawer requires confirmation and leaves a Raven System entry at the original time without copying the deleted content. You can?t delete a thread starter from the drawer.
 - Reply to a message and click the quote to jump back to the original. A reply shows a generic label for documents and messages outside the loaded history.
 - Pin a chat or channel from the conversation list to keep it at the top of its tab. Pins use your personal Raven Favorites. The Unread filter still applies.
 - Pin or unpin messages from the conversation. Open the pin icon in the header to see the list and jump to a message.
@@ -111,6 +111,8 @@ After access is revoked, a preview already open in native Raven can remain visib
 Select the bell in the drawer header and allow browser notifications. This setting applies to your account in that browser. Keep Desk open in a tab over HTTPS or localhost. When the tab is in the background, direct messages and incoming calls can trigger desktop notifications.
 
 ## Voice calls
+
+Calling changes to Ringing when the recipient's browser acknowledges the incoming call. Audio may still be muted. The DM records missed, declined, failed and completed calls as Raven System messages. Duration starts at the first WebRTC connection report. Calls that expire without a final request from either browser may leave no entry.
 
 Open a direct message and click the phone icon. The other person can accept or decline in Desk. Both users need active Frappe and Raven accounts, HTTPS or localhost, and microphone access. Click or press a key in Desk to enable incoming call audio. **Silence ringtone** mutes the current ring. Call controls stay available when the drawer closes.
 

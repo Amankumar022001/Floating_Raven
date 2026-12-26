@@ -34,7 +34,7 @@ const supported = Boolean(
 );
 const status = computed(() => {
 	if (call.value?.state === "incoming") return "Incoming voice call";
-	if (call.value?.state === "ringing") return "Calling…";
+	if (call.value?.state === "ringing") return call.value.delivered ? "Ringing…" : "Calling…";
 	if (call.value?.state === "connected") return "Voice call connected";
 	return "Connecting…";
 });
@@ -132,6 +132,7 @@ async function start() {
 			return;
 		}
 		current.id = response.call_id;
+		current.delivered = current.earlyRing === current.id;
 		current.servers = response.ice_servers;
 		current.state = "ringing";
 		armRing(current, response.timeout);
@@ -215,7 +216,10 @@ function createConnection(current, iceServers) {
 	pc.onconnectionstatechange = () => {
 		if (!isCurrent(current)) return;
 		clearTimeout(recoveryTimer);
-		if (pc.connectionState === "connected") current.state = "connected";
+		if (pc.connectionState === "connected") {
+			current.state = "connected";
+			activeRequest(current, "respond", { action: "connected" }).catch(() => {});
+		}
 		if (pc.connectionState === "failed") end("end", "The audio connection failed.");
 		if (pc.connectionState === "disconnected") {
 			current.state = "connecting";
@@ -269,6 +273,11 @@ async function onEvent(event) {
 			};
 			armRing(call.value, event.timeout);
 			ringtone.start();
+			const incoming = call.value;
+			request("respond", { call_id: incoming.id, action: "ringing" }).then(response => {
+				if (isCurrent(incoming) && incoming.state === "incoming" && response.state !== "ringing")
+					cleanup();
+			}).catch(() => {});
 			props.desktop.show(
 				"call:" + event.call_id,
 				call.value.name,
@@ -280,6 +289,11 @@ async function onEvent(event) {
 		return;
 	}
 	const current = call.value;
+	if (event.kind === "ringing" && current?.outgoing) {
+		if (!current.id) current.earlyRing = event.call_id;
+		else if (current.id === event.call_id) current.delivered = true;
+		return;
+	}
 	if (!current || current.id !== event.call_id) return;
 	if (event.kind === "answered_elsewhere") {
 		if (current.state === "incoming") cleanup();

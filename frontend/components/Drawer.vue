@@ -504,7 +504,13 @@ function onMessageChanged(kind, row, saved) {
 	const event = { channel_id: row.channel_id, message_id: row.name };
 	const patch = kind === "message_edited" && savedEditPatch(row, saved);
 	if (patch) event.message_details = patch;
-	if (kind === "message_deleted" || patch) receiveMessage(kind, event);
+	if (kind === "message_deleted") {
+		receiveMessage(kind, event);
+		if (jumpTarget.value) loadMessages(row.channel_id);
+		else if (saved?.name) receiveMessage("message_created", {
+			channel_id: row.channel_id, message_id: saved.name, message_details: saved,
+		});
+	} else if (patch) receiveMessage(kind, event);
 	else recoverMessage(kind, event);
 	// Reactions only change the message. Keep the post-commit read above
 	// because Raven can publish the reaction before its transaction commits.

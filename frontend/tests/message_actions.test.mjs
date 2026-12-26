@@ -22,7 +22,7 @@ test("drawer actions use native permission-checked POST contracts", async (t) =>
   assert.deepEqual(requests, [
     ["/api/method/frappe.client.set_value", { doctype: "Raven Message", name: "m",
       fieldname: "text", value: "<p><strong>Hi</strong> &lt;script&gt;</p>" }],
-    ["/api/method/raven.api.raven_message.delete_messages", { message_ids: ["m"] }],
+    ["/api/method/raven_chat.references.delete_message", { message_id: "m" }],
     [react, { message_id: "m", reaction: "x", is_custom: false }],
     [react, { message_id: "m", reaction: "x", is_custom: false }],
     [react, { message_id: "m", reaction: "/files/wave.png", is_custom: true, emoji_name: "wave" }],

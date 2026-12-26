@@ -11,6 +11,8 @@ from uuid import uuid4
 import frappe
 from frappe import _
 
+from raven_chat.references import system_message
+
 RING_SECONDS = 35
 PEER_TIMEOUT = 75
 CACHE_SECONDS = 120
@@ -114,21 +116,38 @@ def _ice_servers(user):
 	return servers
 
 
+def _finish(call, *, declined=False):
+	"""Finalize once under the call lock, even when both tabs report a timeout."""
+	_release(call)
+	_emit(call["caller"], "declined" if declined else "ended", call["id"])
+	_emit(call["callee"], "ended", call["id"])
+	if declined:
+		text = "Voice call declined"
+	elif call["state"] == "ringing":
+		text = "Missed voice call"
+	elif "connected_at" in call:
+		minutes, seconds = divmod(max(0, int(time.time() - call["connected_at"])), 60)
+		text = f"Voice call completed ({minutes:02d}:{seconds:02d})"
+	else:
+		text = "Voice call did not connect"
+	system_message(call["channel_id"], text)
+
+
 def _member(call_id, user):
 	call = _get(call_id)
 	if not call:
 		return None
 	if user not in (call["caller"], call["callee"]):
 		frappe.throw(_("You are not a participant in this call."), frappe.PermissionError)
-	if _expired(call, time.time()):
-		_release(call)
-		return None
 	# Calls cached before channel binding cannot safely be reauthorized.
 	channel_id = call.get("channel_id")
 	if not channel_id or _peer(channel_id, call["caller"], required=False) != call["callee"]:
 		_release(call)
 		for participant in (call["caller"], call["callee"]):
 			_emit(participant, "ended", call_id)
+		return None
+	if _expired(call, time.time()):
+		_finish(call)
 		return None
 	return call
 
@@ -175,13 +194,26 @@ def start(channel_id: str):
 @frappe.whitelist(methods=["POST"])
 def respond(call_id: str, action: str):
 	user = frappe.session.user
-	if action not in {"accept", "decline", "end"}:
+	if action not in {"accept", "decline", "end", "ringing", "connected"}:
 		frappe.throw(_("Invalid call action."))
 	with _lock():
 		call = _member(call_id, user)
 		if not call:
 			return {"state": "ended"}
 		other = call["callee"] if user == call["caller"] else call["caller"]
+		if action == "ringing":
+			if user != call["callee"]:
+				frappe.throw(_("Only the recipient can confirm ringing."), frappe.PermissionError)
+			if call["state"] == "ringing" and not call.get("delivered"):
+				call["delivered"] = True
+				_store(call)
+				_emit(other, "ringing", call_id)
+			return {"state": call["state"]}
+		if action == "connected":
+			if call["state"] == "active" and "connected_at" not in call:
+				call["connected_at"] = time.time()
+				_store(call)
+			return {"state": call["state"]}
 		if action in {"accept", "decline"} and (user != call["callee"] or call["state"] != "ringing"):
 			frappe.throw(_("This call is no longer ringing for you."), frappe.PermissionError)
 		if action == "accept":
@@ -192,9 +224,7 @@ def respond(call_id: str, action: str):
 			_emit(other, "accepted", call_id)
 			return {"state": "active", "ice_servers": _ice_servers(user)}
 
-		_release(call)
-		_emit(other, "declined" if action == "decline" else "ended", call_id)
-		_emit(user, "ended", call_id)
+		_finish(call, declined=action == "decline")
 		return {"state": "ended"}
 
 
