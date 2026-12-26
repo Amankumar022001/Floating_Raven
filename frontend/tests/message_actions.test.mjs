@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { editMessage, removeMessage, toggleReaction } from "../services/raven.mjs";
+import { messageLabel, editMessage, removeMessage, toggleReaction } from "../services/raven.mjs";
 
 test("drawer actions use native permission-checked POST contracts", async (t) => {
   const requests = [];
@@ -35,4 +35,14 @@ test("permission denial propagates without retrying a destructive action", async
   const fetch = t.mock.method(globalThis, "fetch", async () => ({ ok: false, status: 403 }));
   await assert.rejects(removeMessage("m"));
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("reply and pin labels never preview protected references or stored quotes", () => {
+  assert.equal(messageLabel(undefined), "Original message");
+  assert.equal(messageLabel({ content: "Hello", replied_message_details: "private" }), "Hello");
+  for (const row of [
+    { raven_chat_restricted: 1 },
+    { link_doctype: "Note", link_document: "private" },
+    { json: JSON.stringify({ raven_chat_document: "token" }) },
+  ]) assert.equal(messageLabel({ ...row, content: "private" }), "Document");
 });

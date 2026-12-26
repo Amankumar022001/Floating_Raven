@@ -1,4 +1,5 @@
 .raven-desk-chat {
+	--rdc-border: 1px solid var(--outline-gray-2);
 	--rdc-tab-width: 40px;
 	--rdc-tab-center: clamp(
 		min(112px, 40dvh),
@@ -90,7 +91,7 @@
 	height: var(--rdc-panel-height);
 	overflow: hidden;
 	background: var(--surface-base);
-	border: 1px solid var(--outline-gray-2);
+	border: var(--rdc-border);
 	border-radius: 14px;
 	box-shadow: 0 14px 48px #15213c2b;
 }
@@ -116,26 +117,43 @@
 		opacity: 0;
 	}
 }
-.rdc-header {
+.rdc-header,
+.rdc-composer-actions,
+.rdc-tools-panel,
+.rdc-call-status {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	padding: 10px 8px;
-	border-bottom: 1px solid var(--outline-gray-2);
 }
-.rdc-header h2 {
+.rdc-header {
+	padding: 10px 8px;
+	border-bottom: var(--rdc-border);
+}
+.rdc-header h2,
+.rdc-call-person {
 	flex: 1;
 	min-width: 0;
+}
+.rdc-header h2,
+.rdc-row strong,
+.rdc-row small,
+.rdc-call-person strong {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.rdc-header h2 {
 	font-size: 16px;
 	font-weight: 650;
+}
+.rdc-search,
+.rdc-conversation-switch,
+.rdc-read-filter {
+	margin: 10px 12px 0;
 }
 .rdc-conversation-switch {
 	display: flex;
 	gap: 6px;
-	margin: 10px 12px 0;
 }
 .rdc-conversation-switch button {
 	flex: 1;
@@ -151,27 +169,17 @@
 	background: var(--surface-gray-2);
 	color: var(--ink-gray-7);
 }
-.rdc-search {
-	margin: 10px 12px 0;
-}
 .rdc-read-filter {
 	display: flex;
 	gap: 8px;
-	margin: 10px 12px 0;
 }
 .rdc-read-filter button {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	border: 1px solid var(--outline-gray-2);
+	border: var(--rdc-border);
 	border-radius: 999px;
-	background: transparent;
-	color: var(--ink-gray-7);
-	padding: 5px 12px;
+	padding-inline: 12px;
 	font-size: 13px;
-	font-weight: 500;
-	cursor: pointer;
 }
+.rdc-row:hover,
 .rdc-read-filter button:hover {
 	background: var(--surface-gray-2);
 }
@@ -194,19 +202,19 @@
 	overflow: auto;
 	padding: 10px;
 }
+.rdc-conversation {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+}
 .rdc-row {
 	text-align: start;
 	cursor: pointer;
 }
-.rdc-row:hover {
-	background: var(--surface-gray-2);
-}
 .rdc-row strong,
-.rdc-row small {
+.rdc-row small,
+.rdc-call-person strong {
 	display: block;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 .rdc-row small,
 .rdc-hint,
@@ -259,7 +267,7 @@
 	display: grid;
 	gap: 8px;
 	padding: 10px;
-	border-top: 1px solid var(--outline-gray-2);
+	border-top: var(--rdc-border);
 }
 .rdc-composer textarea {
 	width: 100%;
@@ -267,10 +275,7 @@
 	resize: vertical;
 }
 .rdc-composer-actions {
-	display: flex;
 	justify-content: space-between;
-	align-items: center;
-	gap: 6px;
 }
 .rdc-tools,
 .rdc-staged {
@@ -284,14 +289,11 @@
 	text-overflow: ellipsis;
 }
 .rdc-tools-panel {
-	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
 	max-height: 180px;
 	overflow: auto;
 	padding: 7px;
-	border: 1px solid var(--outline-gray-2);
+	border: var(--rdc-border);
 	border-radius: 8px;
 }
 .rdc-full-row {
@@ -336,7 +338,7 @@
 	padding: 11px 13px;
 	background: var(--surface-gray-1, var(--surface-base));
 	color: var(--ink-gray-9);
-	border-bottom: 1px solid var(--outline-gray-2);
+	border-bottom: var(--rdc-border);
 }
 .rdc-call-identity {
 	display: flex;
@@ -365,22 +367,11 @@
 	background: #d7f3e5;
 	color: #156442;
 }
-.rdc-call-person {
-	min-width: 0;
-	flex: 1;
-}
 .rdc-call-person strong {
-	display: block;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	font-size: 14px;
 	font-weight: 650;
 }
 .rdc-call-status {
-	display: flex;
-	align-items: center;
-	gap: 6px;
 	margin-top: 2px;
 	color: var(--ink-gray-7);
 	font-size: 12px;
@@ -425,7 +416,7 @@
 	inset-block-start: clamp(16px, calc(var(--rdc-tab-center) - 64px), calc(100dvh - 164px));
 	right: calc(var(--rdc-tab-width) + 12px);
 	width: min(320px, calc(100vw - var(--rdc-tab-width) - 24px));
-	border: 1px solid var(--outline-gray-2);
+	border: var(--rdc-border);
 	border-radius: 14px;
 	background: var(--surface-base);
 	box-shadow: 0 14px 40px #15213c2b;
@@ -445,7 +436,7 @@
 	color: var(--ink-gray-7);
 }
 .rdc-call-note:not(.rdc-call-note--docked) {
-	border-bottom: 1px solid var(--outline-gray-2);
+	border-bottom: var(--rdc-border);
 }
 
 .rdc-actions {
@@ -457,7 +448,7 @@
 }
 .rdc-actions .rdc-chip {
 	padding: 2px 6px;
-	border: 1px solid var(--outline-gray-2);
+	border: var(--rdc-border);
 	border-radius: 12px;
 	background: var(--surface-white);
 	cursor: pointer;
@@ -479,7 +470,7 @@
 .rdc-access-dialog, .rdc-access-card {
 	background: var(--surface-base);
 	color: var(--ink-gray-8);
-	border: 1px solid var(--outline-gray-2);
+	border: var(--rdc-border);
 	border-radius: 10px;
 	padding: 12px;
 	overflow-wrap: anywhere;
@@ -491,6 +482,23 @@
 	width: min(400px, 92vw);
 	max-height: 80dvh;
 	overflow: auto;
+}
+.rdc-destination {
+	flex: 1;
+	align-self: center;
+	min-width: 0;
+}
+.rdc-quote {
+	display: block;
+	flex: 1;
+	min-width: 0;
+	max-width: 100%;
+	border-inline-start: 2px solid var(--text-muted);
+	padding-inline: 8px;
+	text-align: start;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .rdc-access-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .rdc-access-dialog p { margin-block: 10px; }

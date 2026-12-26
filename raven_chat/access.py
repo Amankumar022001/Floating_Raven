@@ -71,14 +71,14 @@ def _active_accounts(owner, requester):
 def audience(channel_id: str, link_doctype: str, link_document: str):
 	doc = links._require(link_doctype, link_document)
 	recipients = _members(channel_id) - {frappe.session.user}
-	# Bound permission work on large channels. Unchecked readers require a protected send.
+	result = {"total": len(recipients)}
+	# Bound permission checks without treating unverified recipients as authorized.
 	if len(recipients) > 100:
-		return {"total": len(recipients), "unknown": True, "can_share": doc.has_permission("share")}
-	blocked = []
-	for user in sorted(recipients):
-		if not doc.has_permission("read", user=user):
-			blocked.append(user)
-	return {"total": len(recipients), "blocked": blocked, "can_share": doc.has_permission("share")}
+		result["unknown"] = True
+	else:
+		result["blocked"] = [user for user in sorted(recipients) if not doc.has_permission("read", user=user)]
+	result["can_share"] = doc.has_permission("share")
+	return result
 
 
 def require_native_audience(channel_id, doctype, name):
@@ -91,7 +91,8 @@ def require_native_audience(channel_id, doctype, name):
 
 @frappe.whitelist(methods=["POST"])
 def send_checked(
-	channel_id: str, link_doctype: str, link_document: str, client_id: str, content: str = "", files: list | None = None
+	channel_id: str, link_doctype: str, link_document: str, client_id: str, content: str = "",
+	files: list | None = None, linked_message: str | None = None,
 ):
 	"""Recheck the audience after upload and before native message creation."""
 	if not links._identifier(client_id):
@@ -104,6 +105,7 @@ def send_checked(
 		return links.send(
 			channel_id, content=content, files=files, client_id=client_id,
 			link_doctype=link_doctype, link_document=link_document,
+			is_reply=bool(linked_message), linked_message=linked_message,
 		)
 	finally:
 		_checked.reset(token)
@@ -166,6 +168,11 @@ def _load(owner):
 	return {key: row for key, row in rows.items() if row["expires"] > time.time()}
 
 
+def _save_requests(owner, rows):
+	frappe.cache.set_value(_key(owner), rows, expires_in_sec=TTL)
+	frappe.publish_realtime("raven_chat:requests", {}, user=owner, after_commit=True)
+
+
 def _lock(owner):
 	return frappe.cache.lock(frappe.cache.make_key(_key(owner) + ":lock"), timeout=30, blocking_timeout=3)
 
@@ -188,8 +195,7 @@ def request_access(message_id: str):
 		rows[frappe.generate_hash(length=24)] = {
 			"message": message_id, "user": user, "identity": identity, "expires": time.time() + TTL
 		}
-		frappe.cache.set_value(_key(owner), rows, expires_in_sec=TTL)
-		frappe.publish_realtime("raven_chat:requests", {}, user=owner, after_commit=True)
+		_save_requests(owner, rows)
 	return True
 
 
@@ -223,6 +229,5 @@ def decide(request_id: str, decision: str):
 			if frappe.share.get_share_name(doc.doctype, doc.name, user, 0):
 				_deny()
 			frappe.share.add(doc.doctype, doc.name, user, read=1, write=0, submit=0, share=0, notify=0)
-		frappe.cache.set_value(_key(owner), rows, expires_in_sec=TTL)
-		frappe.publish_realtime("raven_chat:requests", {}, user=owner, after_commit=True)
+		_save_requests(owner, rows)
 	return True

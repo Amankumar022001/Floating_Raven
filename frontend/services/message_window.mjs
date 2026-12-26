@@ -47,6 +47,11 @@ export function pendingText(draft, rows, channel, owner) {
     row.message_batch_id === draft.key) ? "" : draft.pendingText;
 }
 
+// The reconnect banner temporarily reduces the height available to messages.
+export function nearBottom(box, bannerHeight = 0) {
+  return box.scrollHeight - box.clientHeight - box.scrollTop - bannerHeight <= 24;
+}
+
 // One instance per displayed conversation. A send response and its socket echo
 // share a Raven name. Each attachment in the same client batch has its own name.
 export function messageWindow(channel) {
@@ -163,6 +168,14 @@ export function messageWindow(channel) {
 }
 
 // Native chat_stream returns newest first, including any batch crossing the edge.
+// Loading history must not move the read position. Only visible messages count.
+export function loadMessagePage(api, channel, target) {
+  return api("chat_stream.get_messages", {
+    channel_id: channel, limit: 40, update_last_visit: false,
+    ...(target ? { base_message: target } : {}),
+  });
+}
+
 async function recoverPage(channel, names, target, api, current) {
   const args = { channel_id: channel, update_last_visit: false };
   const messages = [];
@@ -191,9 +204,7 @@ async function recoverPage(channel, names, target, api, current) {
     anchor = next;
   }
   if (!current()) return;
-  const page = await api("chat_stream.get_messages", {
-    ...args, limit: 40, ...(target ? { base_message: target } : {}),
-  });
+  const page = await loadMessagePage(api, channel, target);
   validatePage(channel, page);
   return { ...page, messages: page.messages.slice().reverse() };
 }

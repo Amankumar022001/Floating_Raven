@@ -11,8 +11,8 @@ const { descriptor } = parse(readFileSync(file, "utf8"), { filename: file.pathna
 const setup = compileScript(descriptor, { id: "composer-retry" });
 const loader = registerHooks({
   resolve(name, context, next) {
-    if (context.parentURL === file.href && ["frappe-ui", "@framework/ui"].includes(name)) {
-      const controls = "export const Button={}, Checkbox={}, ErrorMessage={}, Textarea={}, TextInput={}, Link={};";
+    if (context.parentURL === file.href && name === "frappe-ui") {
+      const controls = "export const Button={}, Checkbox={}, ErrorMessage={}, Textarea={}, TextInput={};";
       return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(controls) };
     }
     return next(name, context);
@@ -65,6 +65,22 @@ function setupSend(t, changes = {}) {
   const fetch = t.mock.method(globalThis, "fetch", () => reply.promise);
   return { draft, emit, composer, reply, fetch };
 }
+
+test("attachment and document changes invalidate the retry ID", (t) => {
+  const { draft, composer } = setupSend(t, { key: "first", record: { link_document: "note" } });
+  const file = { name: "report.pdf" };
+  composer.addFiles({ target: { files: [file] } });
+  assert.equal(draft.key, undefined);
+  assert.equal(draft.files[0].file, file);
+  draft.key = "second";
+  composer.removeFile(0);
+  assert.equal(draft.key, undefined);
+  assert.equal(draft.files.length, 0);
+  draft.key = "third";
+  composer.removeRecord();
+  assert.equal(draft.key, undefined);
+  assert.equal(draft.record, null);
+});
 
 test("pending text stays out of history and a socket echo supersedes it only for the sender's batch", async (t) => {
   const { draft, emit, composer, reply, fetch } = setupSend(t);
@@ -122,6 +138,35 @@ for (const [kind, changes] of [
   });
 }
 
+for (const withFile of [false, true]) {
+  const step = withFile ? "before upload" : "at send time";
+  test(`a document access warning ${step} keeps the draft and stops the send`, async (t) => {
+    const record = { link_doctype: "Note", link_document: "private" };
+    const files = withFile ? [{ file: { name: "notes.txt" } }] : [];
+    const { draft, emit, composer, reply, fetch } = setupSend(t, { record, files });
+    const showModal = t.mock.fn();
+    composer.dialog.value = { showModal };
+    const warning = withFile
+      ? { total: 101, unknown: true }
+      : { total: 1, blocked: ["reader"], can_share: true };
+
+    const sending = composer.send();
+    reply.resolve(Response.json({ message: withFile ? warning : { warning } }));
+    await sending;
+
+    assert.equal(fetch.mock.callCount(), 1);
+    const method = withFile ? "audience" : "send_checked";
+    assert.equal(fetch.mock.calls[0].arguments[0], "/api/method/raven_chat.access." + method);
+    assert.equal(showModal.mock.callCount(), 1);
+    assert.deepEqual(composer.warning.value, warning);
+    assert.equal(emit.mock.callCount(), 0);
+    assert.equal(draft.text, "Hello");
+    assert.equal(draft.record, record);
+    assert.equal(draft.files, files);
+    assert.equal(draft.busy, false);
+  });
+}
+
 test("an incomplete acknowledgement restores the draft and never emits a sent event", async (t) => {
   const { draft, emit, composer, reply } = setupSend(t);
   const sending = composer.send();
@@ -131,4 +176,50 @@ test("an incomplete acknowledgement restores the draft and never emits a sent ev
   assert.equal(draft.pendingText, "");
   assert.match(composer.error.value, /unconfirmed/);
   assert.equal(emit.mock.callCount(), 0);
+});
+
+test("only the document tool loads Link and a failed load preserves the draft", async (t) => {
+  const { composer, draft } = setupSend(t);
+  const picker = registerHooks({
+    resolve(name, context, next) {
+      if (name === "@framework/ui") throw new Error("Offline");
+      return next(name, context);
+    },
+  });
+  t.after(() => picker.deregister());
+
+  await composer.chooseTool("emoji");
+  assert.equal(composer.error.value, "");
+  await composer.chooseTool("record");
+  assert.match(composer.error.value, /document picker/);
+  assert.equal(draft.text, "Hello");
+  await composer.chooseTool("format");
+  assert.equal(composer.tool.value, "format");
+});
+
+for (const record of [null, { link_doctype: "Note", link_document: "doc" }]) {
+  test("reply keeps the parent through send and clears on success" + (record ? " with a document" : ""), async t => {
+    const { composer, draft, fetch, reply } = setupSend(t, { record, key: "previous" });
+    composer.replyTo("parent");
+    assert.equal(draft.key, undefined);
+    const sent = composer.send();
+    const [url, options] = fetch.mock.calls[0].arguments;
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.linked_message, "parent");
+    if (record) assert.ok(url.endsWith("raven_chat.access.send_checked"));
+    else assert.equal(payload.is_reply, true);
+    composer.replyTo("other");
+    assert.equal(draft.replyTo, "parent");
+    reply.resolve(Response.json({ message: [{ name: "saved" }] }));
+    await sent;
+    assert.equal(draft.replyTo, undefined);
+  });
+}
+
+test("cancel reply preserves text and invalidates the retry key", t => {
+  const { composer, draft } = setupSend(t, { replyTo: "parent", key: "retry" });
+  composer.replyTo();
+  assert.equal(draft.text, "Hello");
+  assert.equal(draft.key, undefined);
+  assert.equal(draft.replyTo, undefined);
 });

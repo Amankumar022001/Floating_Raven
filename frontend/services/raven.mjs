@@ -68,12 +68,7 @@ export function isAccessDenied(error) {
 export function hasDocumentLink(message) {
   if (message.raven_chat_restricted === 1) return true;
   if (message.link_doctype && message.link_document) return true;
-  const data = message.json;
-  try {
-    return Boolean((typeof data === "string" ? JSON.parse(data) : data)?.raven_chat_document);
-  } catch {
-    return false;
-  }
+  return Boolean(details(message.json).raven_chat_document);
 }
 
 export function drawerConversations(results, counts) {
@@ -85,10 +80,22 @@ export function drawerConversations(results, counts) {
   return { channels, unread };
 }
 
-export function drawerConversationFilter(channels, unread, mode, unreadOnly) {
+export async function conversationPins(channelId, desired) {
+  const read = (profile) => {
+    if (!Array.isArray(profile?.pinned_channels)) throw new Error("Missing Raven favorites");
+    return new Set(profile.pinned_channels.map(pin => pin.channel_id));
+  };
+  // The native endpoint toggles. A different tab may have already made this change.
+  const current = read(await api("raven_users.get_current_raven_user"));
+  if (!channelId || current.has(channelId) === desired) return current;
+  return read(await api("raven_channel.toggle_pinned_channel", { channel_id: channelId }, true));
+}
+
+export function drawerConversationFilter(channels, unread, mode, unreadOnly, pins) {
   const matching = channels.filter(
     (channel) => Boolean(channel.is_direct_message) === (mode === "messages"),
   );
+  if (pins?.size) matching.sort((a, b) => Number(pins.has(b.name)) - Number(pins.has(a.name)));
   const unreadChannels = matching.filter((channel) => unread[channel.name] > 0);
   return { channels: unreadOnly ? unreadChannels : matching, unreadCount: unreadChannels.length };
 }
@@ -115,6 +122,13 @@ export function details(value) {
   }
 }
 
+// Use only the currently authorized row, never a stored reply snapshot.
+export function messageLabel(message) {
+  if (!message) return "Original message";
+  if (hasDocumentLink(message)) return "Document";
+  return (excerpt(message) || "Message").slice(0, 100);
+}
+
 export function excerpt(message) {
   return (
     (message.content || "").trim() ||
@@ -123,18 +137,16 @@ export function excerpt(message) {
   );
 }
 
+const htmlEntities = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
 function escapeHTML(text) {
-  return text.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      }[character])
-  );
+  return text.replace(/[&<>"']/g, (character) => htmlEntities[character]);
 }
 
 export function messageHTML(text, people) {
@@ -145,17 +157,12 @@ export function messageHTML(text, people) {
   for (const token of text.matchAll(tokens)) {
     html += escapeHTML(text.slice(cursor, token.index));
     const [raw, mention, bold, italic, strike, code, newline] = token;
-    const person = mention && people.get(mention.slice(1));
+    const person = mention && people?.get(mention.slice(1));
     if (person) {
+      const id = escapeHTML(person.name);
       const label = escapeHTML(person.full_name || person.name);
-      html +=
-        '<span class="mention" data-type="userMention" data-id="' +
-        escapeHTML(person.name) +
-        '" data-label="' +
-        label +
-        '">@' +
-        label +
-        "</span>";
+      html += '<span class="mention" data-type="userMention" ' +
+        `data-id="${id}" data-label="${label}">@${label}</span>`;
     } else if (bold) html += "<strong>" + escapeHTML(bold) + "</strong>";
     else if (italic) html += "<em>" + escapeHTML(italic) + "</em>";
     else if (strike) html += "<s>" + escapeHTML(strike) + "</s>";
@@ -178,44 +185,30 @@ export async function uploadAttachment(file) {
   return { file_url: message.file_url, file_size: message.file_size };
 }
 
-export function messageBody(html) {
+const allowedTags = new Set([
+  "BR", "P", "PRE", "UL", "OL", "LI", "BLOCKQUOTE",
+  "STRONG", "B", "EM", "I", "S", "DEL", "CODE",
+]);
+const blockedTags = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "SVG", "MATH"]);
+
+function parseMessage(html) {
   const template = document.createElement("template");
   template.innerHTML = html;
+  return template;
+}
+
+export function messageBody(html) {
+  const template = parseMessage(html);
   const fragment = document.createDocumentFragment();
-  const allowed = new Set([
-    "BR",
-    "P",
-    "STRONG",
-    "B",
-    "EM",
-    "I",
-    "S",
-    "DEL",
-    "CODE",
-    "PRE",
-    "UL",
-    "OL",
-    "LI",
-    "BLOCKQUOTE",
-  ]);
   function copy(node, parent) {
     if (node.nodeType === Node.TEXT_NODE) {
       parent.append(document.createTextNode(node.textContent));
       return;
     }
-    if (
-      node.nodeType !== Node.ELEMENT_NODE ||
-      ["SCRIPT", "STYLE", "IFRAME", "OBJECT", "SVG", "MATH"].includes(
-        node.tagName
-      )
-    )
-      return;
-    const mention =
-      node.tagName === "SPAN" && node.dataset.type === "userMention";
-    if (allowed.has(node.tagName) || mention) {
-      const child = document.createElement(
-        mention ? "span" : node.tagName.toLowerCase()
-      );
+    if (node.nodeType !== Node.ELEMENT_NODE || blockedTags.has(node.tagName)) return;
+    const mention = node.tagName === "SPAN" && node.dataset.type === "userMention";
+    if (allowedTags.has(node.tagName) || mention) {
+      const child = document.createElement(node.tagName.toLowerCase());
       if (mention) child.className = "rdc-mention";
       parent.append(child);
       parent = child;
@@ -232,8 +225,7 @@ export const emoji = [
 
 // Only offer inline editing when the composer can round-trip the existing markup.
 export function editableDraft(html) {
-  const template = document.createElement("template");
-  template.innerHTML = html;
+  const template = parseMessage(html);
   const marks = { STRONG: "**", EM: "*", S: "~~", CODE: String.fromCodePoint(96) };
   let text = "";
   for (const child of template.content.firstChild?.childNodes || []) {
@@ -244,15 +236,15 @@ export function editableDraft(html) {
       text += mark + child.textContent + mark;
     } else return null;
   }
-  const check = document.createElement("template");
-  check.innerHTML = messageHTML(text, new Map());
-  return text.trim() && check.innerHTML === template.innerHTML ? text : null;
+  if (!text.trim()) return null;
+  const check = parseMessage(messageHTML(text));
+  return check.innerHTML === template.innerHTML ? text : null;
 }
 
 export function editMessage(name, draft) {
   if (!draft.trim()) throw new Error("Empty message");
   return rpc("frappe.client.set_value", {
-    doctype: "Raven Message", name, fieldname: "text", value: messageHTML(draft, new Map()),
+    doctype: "Raven Message", name, fieldname: "text", value: messageHTML(draft),
   }, true);
 }
 

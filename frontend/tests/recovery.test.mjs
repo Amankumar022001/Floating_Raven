@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { messageWindow } from "../services/message_window.mjs";
+import { messageWindow, nearBottom } from "../services/message_window.mjs";
 
 const channel = "qa-general";
 const creation = "2026-12-14 09:00:00.000001";
@@ -14,6 +14,14 @@ const page = (...messages) => ({
 });
 const current = () => true;
 const beforeMerge = () => {};
+
+test("a reconnect banner keeps the latest message in view without moving older readers", () => {
+  const box = { scrollHeight: 2399, clientHeight: 315, scrollTop: 2054 };
+  assert.equal(nearBottom(box), false);
+  assert.equal(nearBottom(box, 30), true);
+  box.scrollTop -= 25;
+  assert.equal(nearBottom(box, 30), false);
+});
 
 test("inclusive recovery reconciles the oldest span in place and preserves attachment batches", async () => {
   const state = messageWindow(channel);

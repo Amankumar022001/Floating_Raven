@@ -56,23 +56,21 @@ export function bindChatTab(root, launcher, user, togglePanel) {
   const { signal } = lifecycle;
   let pointer;
   let dragged = false;
-  launcher.addEventListener(
-    "pointerdown",
-    (event) => {
-      if (event.button !== 0 || !event.isPrimary) return;
-      dragged = false;
-      pointer = {
-        id: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        offset:
-          event.clientY -
-          (launcher.getBoundingClientRect().top + launcher.offsetHeight / 2),
-      };
-      launcher.setPointerCapture(event.pointerId);
-    },
-    { signal }
-  );
+  function listen(type, handler) {
+    launcher.addEventListener(type, handler, { signal });
+  }
+
+  listen("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    dragged = false;
+    pointer = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      offset: event.clientY - (launcher.getBoundingClientRect().top + launcher.offsetHeight / 2),
+    };
+    launcher.setPointerCapture(event.pointerId);
+  });
 
   function dropPosition(event) {
     return {
@@ -84,49 +82,28 @@ export function bindChatTab(root, launcher, user, togglePanel) {
     };
   }
 
-  launcher.addEventListener(
-    "pointermove",
-    (event) => {
-      if (event.pointerId !== pointer?.id) return;
-      if (
-        !dragged &&
-        Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 8
-      )
-        return;
-      dragged = true;
-      root.classList.add("rdc-dragging");
-      place(dropPosition(event));
-    },
-    { signal }
-  );
-  launcher.addEventListener(
-    "pointerup",
-    (event) => {
-      if (event.pointerId !== pointer?.id) return;
-      if (dragged) save(dropPosition(event));
-      pointer = undefined;
-      root.classList.remove("rdc-dragging");
-    },
-    { signal }
-  );
-  launcher.addEventListener(
-    "lostpointercapture",
-    (event) => {
-      if (event.pointerId !== pointer?.id) return;
-      pointer = undefined;
-      root.classList.remove("rdc-dragging");
-      place(position);
-    },
-    { signal }
-  );
-  launcher.addEventListener(
-    "click",
-    (event) => {
-      if (!dragged || event.detail === 0) togglePanel();
-      dragged = false;
-    },
-    { signal }
-  );
+  listen("pointermove", (event) => {
+    if (event.pointerId !== pointer?.id) return;
+    if (!dragged && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 8) return;
+    dragged = true;
+    root.classList.add("rdc-dragging");
+    place(dropPosition(event));
+  });
+
+  function finishDrag(event) {
+    if (event.pointerId !== pointer?.id) return;
+    const cancelled = event.type === "lostpointercapture";
+    if (dragged && !cancelled) save(dropPosition(event));
+    pointer = undefined;
+    root.classList.remove("rdc-dragging");
+    if (cancelled) place(position);
+  }
+  listen("pointerup", finishDrag);
+  listen("lostpointercapture", finishDrag);
+  listen("click", (event) => {
+    if (!dragged || event.detail === 0) togglePanel();
+    dragged = false;
+  });
   const navigationObserver = new ResizeObserver(positionBesideNavigation);
   for (const navigation of document.querySelectorAll(
     ".body-sidebar-container, #desk-dock"

@@ -70,18 +70,21 @@ Press **Alt+R** or click the Raven tab. Drag the tab to either side of Desk. The
 - A text message appears with **Sending...** while you wait for Raven. Messages with files or documents wait for server confirmation. If delivery is uncertain, check the conversation before retrying. An unchanged draft keeps the same batch ID for retries.
 - Attach files, link documents, mention people, format text or create a poll.
 - Edit your own messages with the pencil icon. Use native Raven for rich text the drawer can?t preserve, including mentions. Deleting a message requires confirmation. You can?t delete a thread starter from the drawer.
+- Reply to a message and click the quote to jump back to the original. A reply shows a generic label for documents and messages outside the loaded history.
+- Pin a chat or channel from the conversation list to keep it at the top of its tab. Pins use your personal Raven Favorites. The Unread filter still applies.
+- Pin or unpin messages from the conversation. Open the pin icon in the header to see the list and jump to a message.
+- Forward a message to another joined conversation. Raven includes the whole attachment batch. Polls and restricted cards have no forward action.
 - Choose a reaction with the smile icon. Click an existing reaction to add or remove yours. Hover over the count to see who reacted.
 
 The unread badge updates while the drawer is closed. Only messages visible in a focused drawer advance your read position. The drawer normally waits 1.5 seconds after scrolling. During continuous traffic it schedules an update within five seconds of the first new visible message, unless a request is already in progress.
 
 ## Document access in the drawer
 
-**Sending a link does not grant access.** The drawer checks who can read the document, including workspace members for public and open channels and readers of a thread?s parent channel. For more than 100 other readers, it offers a protected link without checking each person individually.
+**Sending a link does not grant access.** The drawer checks who can read the document, including workspace members for public and open channels and readers of a thread’s parent channel.
 
-If someone lacks access, cancel, choose **Manage Access** if you can share the document, or choose **Send Anyway**.
+If anyone lacks access or the audience exceeds 100 other readers, the drawer stops the send. Select **Cancel** to return to your draft. You can remove the document or try again once everyone has access.
 
-- **Send Anyway** binds an encrypted reference to the message and channel. Readers without permission see a restricted card. Protected links don?t appear in Raven?s native document timeline.
-- **Everyone in the conversation can read the caption.** Remove attachments before sending a protected link. The app rejects the document ID in protected captions, including edits, but can?t detect other confidential details.
+- Existing protected links show a restricted card to readers without permission. They do not appear in the native Raven document timeline. Everyone in the conversation can read the caption.
 - **Request Access** asks the sender for read access. The sender can decline or grant read access only. Approval rechecks both accounts, Raven profiles, conversation access and the sender?s sharing rights. Requests expire after 24 hours and can disappear if the site cache is cleared.
 
 Sending requires channel membership. Readers with inherited access can request access without joining. Losing membership clears the drawer?s local conversation and draft. Existing Frappe shares remain until revoked separately.
@@ -89,7 +92,7 @@ Sending requires channel membership. Readers with inherited access can request a
 <details>
 <summary>Native links, forwarding and notifications</summary>
 
-Ordinary links keep their native reference fields. The app checks current access for sends, retries, previews, individual message reads, history, pins, batches and threads. If Raven can?t verify access for the audience, send a protected link from the drawer. A thread update can also be refused if it would expose a document reference.
+Ordinary links keep their native reference fields. The app checks current access for sends, retries, previews, individual message reads, history, pins, batches and threads. A thread update can also be refused if it would expose a document reference.
 
 Forwarding requires read access and creates a fresh encrypted reference. Recipients still need permission. The app blocks linked file batches when a destination includes a reader without access. Replies hide generated document labels. Some older quotes can be hidden or blocked from forwarding when the original is unavailable.
 

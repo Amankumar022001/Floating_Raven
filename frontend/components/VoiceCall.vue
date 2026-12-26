@@ -28,6 +28,7 @@ const eligible = computed(
 		props.channel.peer_user_id !== frappe.session.user &&
 		!props.channel.is_self_message
 );
+const microphoneHint = "Open Desk over HTTPS or localhost to use the microphone.";
 const supported = Boolean(
 	window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.RTCPeerConnection
 );
@@ -109,7 +110,7 @@ async function acquireMicrophone(current) {
 
 async function start() {
 	if (!eligible.value || call.value) return;
-	if (!supported) return notify("Open Desk over HTTPS or localhost to use the microphone.");
+	if (!supported) return notify(microphoneHint);
 	const channel = props.channel;
 	call.value = {
 		state: "starting",
@@ -145,7 +146,7 @@ async function start() {
 
 async function accept() {
 	if (call.value?.state !== "incoming") return;
-	if (!supported) return notify("Open Desk over HTTPS or localhost to use the microphone.");
+	if (!supported) return notify(microphoneHint);
 	const current = call.value;
 	props.desktop.close("call:" + current.id);
 	ringtone.stop();
@@ -175,10 +176,18 @@ function toggleMute() {
 	microphone.getAudioTracks().forEach((track) => (track.enabled = !muted.value));
 }
 
-async function sendSignal(current, kind, payload) {
+async function activeRequest(current, method, data) {
 	if (!isCurrent(current)) return;
-	const response = await request("signal", { call_id: current.id, kind, payload });
+	const response = await request(method, { call_id: current.id, ...data });
 	if (isCurrent(current) && response.state === "ended") end("end", "Call ended.");
+}
+
+function sendSignal(current, kind, payload) {
+	return activeRequest(current, "signal", { kind, payload });
+}
+
+function connectionFailed(current) {
+	if (isCurrent(current)) end("end", "Could not connect the call.");
 }
 
 function createConnection(current, iceServers) {
@@ -195,11 +204,14 @@ function createConnection(current, iceServers) {
 		}
 	};
 	pc.onicecandidate = ({ candidate }) => {
-		if (candidate)
-			sendSignal(current, "candidate", candidate.toJSON()).catch(() => {
-				if (isCurrent(current)) end("end", "Could not connect the call.");
-			});
+		if (candidate) sendSignal(current, "candidate", candidate.toJSON()).catch(() => connectionFailed(current));
 	};
+	function waitForConnection(delay, message) {
+		clearTimeout(recoveryTimer);
+		recoveryTimer = setTimeout(() => {
+			if (isCurrent(current) && pc.connectionState !== "connected") end("end", message);
+		}, delay);
+	}
 	pc.onconnectionstatechange = () => {
 		if (!isCurrent(current)) return;
 		clearTimeout(recoveryTimer);
@@ -207,24 +219,17 @@ function createConnection(current, iceServers) {
 		if (pc.connectionState === "failed") end("end", "The audio connection failed.");
 		if (pc.connectionState === "disconnected") {
 			current.state = "connecting";
-			recoveryTimer = setTimeout(() => {
-				if (isCurrent(current) && pc.connectionState !== "connected")
-					end("end", "The audio connection was lost.");
-			}, 15000);
+			waitForConnection(15000, "The audio connection was lost.");
 		}
 	};
 	pulseTimer = setInterval(async () => {
 		try {
-			const response = await request("heartbeat", { call_id: current.id });
-			if (isCurrent(current) && response.state === "ended") end("end", "Call ended.");
+			await activeRequest(current, "heartbeat");
 		} catch {
 			// WebRTC may still be connected during a brief HTTP interruption.
 		}
 	}, 18000);
-	recoveryTimer = setTimeout(() => {
-		if (isCurrent(current) && pc.connectionState !== "connected")
-			end("end", "The audio connection could not be established.");
-	}, 25000);
+	waitForConnection(25000, "The audio connection could not be established.");
 
 	const buffered = waiting;
 	waiting = [];
@@ -251,9 +256,7 @@ function queueSignal(current, event) {
 				await sendSignal(current, "answer", pc.localDescription.toJSON());
 			}
 		})
-		.catch(() => {
-			if (isCurrent(current)) end("end", "Could not connect the call.");
-		});
+		.catch(() => connectionFailed(current));
 }
 
 async function onEvent(event) {
@@ -293,7 +296,7 @@ async function onEvent(event) {
 			await pc.setLocalDescription(await pc.createOffer());
 			await sendSignal(current, "offer", pc.localDescription.toJSON());
 		} catch {
-			if (isCurrent(current)) end("end", "Could not connect the call.");
+			connectionFailed(current);
 		}
 		return;
 	}

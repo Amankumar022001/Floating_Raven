@@ -1,17 +1,19 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import { Button, Checkbox, ErrorMessage, Radio, RadioGroup } from "frappe-ui";
-import { api, excerpt, hasDocumentLink, messageBody } from "../services/raven.mjs";
+import { api, excerpt, messageLabel, hasDocumentLink, messageBody } from "../services/raven.mjs";
 import DocumentLink from "./DocumentLink.vue";
 import MessageActions from "./MessageActions.vue";
 
 const props = defineProps({
 	open: Boolean,
 	accessRevision: Number,
+	original: Object,
+	pinned: Boolean,
 	message: { type: Object, required: true },
 	user: { type: String, required: true },
 });
-const emit = defineEmits(["changed"]);
+const emit = defineEmits(["changed", "action"]);
 const expanded = ref(false);
 let pollRequest = 0;
 watch(() => [props.message.pollRevision, props.message], () => {
@@ -129,6 +131,10 @@ async function vote() {
 		:data-channel-id="message.channel_id"
 		:data-creation="message.creation"
 	>
+		<button v-if="message.is_reply && message.linked_message" type="button" class="rdc-quote"
+			title="Show original message" @click="emit('action', 'jump', message)">
+			{{ messageLabel(original) }}
+		</button>
 		<template v-if="message.poll_id">
 			<Button
 				variant="ghost"
@@ -190,6 +196,8 @@ async function vote() {
 			:message="message"
 			:open="open"
 			:own="own"
+			:pinned="pinned"
+			@action="emit('action', $event, message)"
 			:user="user"
 			@changed="(kind, row, saved) => emit('changed', kind, row, saved)"
 		/>

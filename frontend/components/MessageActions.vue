@@ -4,13 +4,14 @@ import { Button, ErrorMessage, Textarea } from "frappe-ui";
 import { reactionEntries } from "../services/message_window.mjs";
 import { emoji, editableDraft, editMessage, removeMessage, toggleReaction } from "../services/raven.mjs";
 
-const props = defineProps({ message: Object, own: Boolean, user: String, open: Boolean });
-const emit = defineEmits(["changed"]);
+const props = defineProps({ message: Object, own: Boolean, pinned: Boolean, user: String, open: Boolean });
+const emit = defineEmits(["changed", "action"]);
 const mode = ref("");
 const busy = ref(false);
 const error = ref("");
 const draft = ref("");
 const editor = ref();
+const pinLabel = computed(() => props.pinned ? "Unpin message" : "Pin message");
 const reactions = computed(() => reactionEntries(props.message.message_reactions) || []);
 const editable = computed(() => props.own && !props.message.poll_id && props.message.text
 	? editableDraft(props.message.text) : null);
@@ -83,6 +84,14 @@ async function submit(kind, key, item) {
 					@click="submit('message_reacted', key, item)">
 					{{ item.is_custom ? ':' + key + ':' : item.reaction }} {{ item.count }}
 				</button>
+				<Button variant="ghost" icon="lucide-reply" title="Reply" aria-label="Reply"
+					:disabled="busy" @click="emit('action', 'reply')" />
+				<Button variant="ghost" :icon="pinned ? 'lucide-pin-off' : 'lucide-pin'"
+					:title="pinLabel" :aria-label="pinLabel" :disabled="busy"
+					@click="emit('action', pinned ? 'unpin' : 'pin')" />
+				<Button v-if="!message.poll_id && !message.raven_chat_restricted" variant="ghost"
+					icon="lucide-forward" title="Forward message" aria-label="Forward message"
+					:disabled="busy" @click="emit('action', 'forward')" />
 				<Button variant="ghost" icon="lucide-smile-plus" title="Add reaction"
 					aria-label="Add reaction" :aria-expanded="mode === 'react'"
 					:disabled="busy" @click="show('react')" />

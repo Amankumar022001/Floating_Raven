@@ -28,14 +28,16 @@ class TestAccess(TestCase):
 
 	def test_warning_does_not_create_message_or_grant_access(self):
 		with patch.object(access.links, "send") as send:
-			result = access.send_checked("room", "Note", "private", "retry")
+			result = access.send_checked("room", "Note", "private", "retry", linked_message="parent")
 			self.assertEqual(result["warning"]["blocked"], ["peer"])
 			send.assert_not_called()
 			self.framework.share.add.assert_not_called()
 			self.doc.has_permission.side_effect = None
 			self.doc.has_permission.return_value = True
-			access.send_checked("room", "Note", "private", "retry")
+			access.send_checked("room", "Note", "private", "retry", linked_message="parent")
 			send.assert_called_once()
+			self.assertTrue(send.call_args.kwargs["is_reply"])
+			self.assertEqual(send.call_args.kwargs["linked_message"], "parent")
 
 	def test_audience_reuses_document_only_within_one_authorized_request(self):
 		result = access.audience("room", "Note", "private")
